@@ -1,0 +1,67 @@
+# ctop
+
+A lightweight, htop-like system monitor for the Windows console, made to cost the system as little as possible.
+
+## What it shows
+
+- **CPU**: the load of every core, split into kernel time (red, at the bottom) and user time (green), and the average
+  clock speed in GHz.
+- **Memory**: physical memory in use.
+- **Disk and network**: bytes read and written by the physical disks, received and sent by the physical network
+  adapters.
+- **History**: graphs of the CPU, RAM, disk and network over time. When the console is too small for them, bars of the
+  CPU and RAM load take their place.
+- **System**: the effective power mode, the uptime and, on computers with one, the battery.
+- **Processes**: PID, name, CPU share, memory, disk rate, threads, user and command line, as many as fit, as a list or
+  as a tree of the processes under the ones that started them; all of them, only yours or only those of the system and
+  other accounts, filtered by name if you like. The disk rate counts all I/O a process transfers, as Task Manager
+  does. The totals of processes and threads are in the system line.
+
+The layout adapts to the size of the console: the cores go into as many columns as fit, the graphs into one row of
+four or two rows of two, and as the width shrinks the process list leaves out the command line, then the user, the threads,
+the PID, the disk and the memory.
+
+## Keys
+
+| Key           | Action                              |
+|---------------|-------------------------------------|
+| `c`           | Sort processes by CPU (the default) |
+| `m`           | Sort processes by memory            |
+| `d`           | Sort processes by disk              |
+| `t`           | Switch between the list and the tree; in the tree, children are sorted under their parent |
+| `u`           | Show all processes, only yours (elevated ones too), or only those of the system and other accounts |
+| `/`           | Filter processes by name: type part of it, `Enter` keeps the filter, `Esc` clears it |
+| `+` / `-`     | Sample more or less often: 0.5, 1, 1.5 (the default), 2, 3, 5 or 10 s |
+| `q`, `Esc`, `Ctrl+C` | Quit (`Esc` clears the filter first, if there is one) |
+
+## Footprint
+
+ctop runs at below-normal priority with EcoQoS, so Windows may run it on efficiency cores at a low clock. It samples
+with a few system calls, redraws only the lines that changed, writes each frame to the console at once and sleeps
+between samples. On a 24-thread machine, sampling every 1.5 s, it took about 0.01% of the CPU, under 2 MB of private
+memory and one thread; the executable is about 230 KB and needs nothing but Windows itself.
+
+## Requirements
+
+- A recent Windows 10 or Windows 11 (tested on Windows 11), in Windows Terminal or the classic console; it draws with
+  VT sequences.
+- No administrator rights: the disks are read through `IOCTL_DISK_PERFORMANCE` with no access rights asked for.
+  Command lines of processes that refuse even limited queries stay blank, and so does the user of services and other
+  accounts' processes, which Windows does not reveal to a user without administrator rights; they count as the
+  system's.
+
+## Download
+
+`ctop.exe` of every version is on the [releases page](https://github.com/camled/ctop/releases).
+
+## Building
+
+```powershell
+cargo build --release
+```
+
+The executable is `target\release\ctop.exe`. Its only dependency is [`windows-sys`](https://crates.io/crates/windows-sys).
+
+## License
+
+[MIT](LICENSE)
