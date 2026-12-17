@@ -1,0 +1,35 @@
+[package]
+name = "ctop"
+version = "0.1.0"
+edition = "2024"
+description = "Lightweight Windows console monitor of the CPU, memory, disks, network, power mode and processes"
+license = "MIT"
+repository = "https://github.com/camled/ctop"
+
+[dependencies]
+windows-sys = { version = "0.101.0", features = [
+	"Wdk_Storage_FileSystem",
+	"Wdk_System_SystemInformation",
+	"Wdk_System_Threading",
+	"Win32_Foundation",
+	"Win32_NetworkManagement_IpHelper",
+	"Win32_NetworkManagement_Ndis",
+	"Win32_Security",
+	"Win32_Storage_FileSystem",
+	"Win32_System_Console",
+	"Win32_System_IO",
+	"Win32_System_Ioctl",
+	"Win32_System_Power",
+	"Win32_System_SystemInformation",
+	"Win32_System_Threading",
+	"Win32_UI_WindowsAndMessaging",
+] }
+
+# A sample costs mostly system calls, so optimising for speed (opt-level 3) measured no fewer cycles, only a binary
+# larger by a sixth; the smallest binary costs nothing.
+# Unwinding stays on, so a panic still restores the console through `Drop`.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true

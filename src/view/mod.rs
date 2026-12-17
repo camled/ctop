@@ -1,0 +1,247 @@
+//! Drawing the readings into a frame laid out for the console.
+
+mod bars;
+mod graphs;
+mod process_list;
+mod style;
+mod units;
+
+use std::fmt::{self, Arguments, Display};
+use std::time::Duration;
+
+use crate::console::Console;
+use crate::filter::Filter;
+use crate::layout::{Layout, Summary};
+use crate::monitor::Monitor;
+use crate::owners::Owner;
+use crate::screen::{Frame, Line, RESET};
+use crate::settings::{FILTER_KEY, OWNER_KEY, QUIT_KEY, SORT_KEYS, Settings, TREE_KEY};
+
+use self::graphs::Blocks;
+use self::style::{ACCENT, DIM, FIELD};
+
+/// Cells between the entries of the key help and of the system line.
+const GAP: usize = 2;
+/// The time the graphs span shows in minutes from this many seconds on.
+const HISTORY_MINUTES_FROM: f32 = 120.0;
+
+/// Draws the readings with the characters the terminal can show.
+pub struct View {
+	blocks: Blocks,
+}
+
+impl View {
+	/// A view for the terminal that draws the console.
+	pub fn for_console(console: &Console) -> Self {
+		Self {
+			blocks: Blocks::for_console(console),
+		}
+	}
+
+	/// Draws the readings into an empty frame, following the layout.
+	pub fn draw(&self, frame: &mut Frame, layout: &Layout, monitor: &Monitor, settings: &Settings) {
+		frame.clear();
+		match layout.summary {
+			Summary::Bars {
+				space_before_cores,
+				space_before_memory,
+			} => {
+				bars::cpu_total(line(frame, layout), monitor.cpu().total());
+				core_grid(frame, layout, space_before_cores, monitor);
+				if space_before_memory {
+					frame.line(0);
+				}
+				bars::memory(frame, layout, monitor.memory());
+			}
+			Summary::History { grid, space_before } => {
+				core_grid(frame, layout, false, monitor);
+				if space_before {
+					frame.line(0);
+				}
+				graphs::history(frame, layout, grid, monitor, self.blocks);
+			}
+		}
+		if layout.spacing.before_system {
+			frame.line(0);
+		}
+		let mut system_line = line(frame, layout);
+		system(&mut system_line, monitor, settings.owner);
+		history_span(&mut system_line, layout, settings);
+		process_list::draw(frame, layout, monitor, settings.sort);
+		if layout.key_help {
+			while frame.len() + 1 < layout.height {
+				frame.line(0);
+			}
+			key_help(line(frame, layout), settings);
+		}
+	}
+}
+
+/// A new line of the frame, as wide as the layout.
+fn line<'a>(frame: &'a mut Frame, layout: &Layout) -> Line<'a> {
+	frame.line(layout.width)
+}
+
+/// The processor grid, when the layout has room for it, under an empty line when asked.
+fn core_grid(frame: &mut Frame, layout: &Layout, space_before: bool, monitor: &Monitor) {
+	if let Some(grid) = layout.core_grid {
+		if space_before {
+			frame.line(0);
+		}
+		bars::core_grid(frame, layout, grid, monitor.cpu().cores());
+	}
+}
+
+/// The uptime, the processes shown of all and their owner, the number of threads, the battery and the power mode.
+fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
+	let processes = monitor.processes();
+	field(line, "Uptime", format_args!("{}", Uptime(monitor.uptime())));
+	line.repeat(' ', GAP);
+	line.style(DIM);
+	match owner {
+		None => line.print(format_args!("Processes")),
+		Some(owner) => line.print(format_args!("{} processes", owner_name(Some(owner)))),
+	}
+	line.style(RESET);
+	let (shown, count) = (monitor.shown_count(), processes.count());
+	if shown < count {
+		line.print(format_args!(" {shown} / {count}"));
+	} else {
+		line.print(format_args!(" {count}"));
+	}
+	line.repeat(' ', GAP);
+	field(
+		line,
+		"Threads",
+		format_args!("{}", processes.thread_count()),
+	);
+	if let Some(battery) = monitor.battery() {
+		let charging = if battery.charging { " charging" } else { "" };
+		line.repeat(' ', GAP);
+		field(
+			line,
+			"Battery",
+			format_args!("{}%{charging}", battery.percent),
+		);
+	}
+	line.repeat(' ', GAP);
+	field(
+		line,
+		"Power mode",
+		format_args!("{}", monitor.power_mode().unwrap_or("—")),
+	);
+}
+
+/// What the key help and the system line call the processes of an owner, or all of them.
+fn owner_name(owner: Option<Owner>) -> &'static str {
+	match owner {
+		None => "All",
+		Some(Owner::User) => "User",
+		Some(Owner::System) => "System",
+	}
+}
+
+/// Time in its two largest units, as `2 d 5 h`, `3 h 41 min` or `12 min`.
+struct Uptime(Duration);
+
+impl Display for Uptime {
+	fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+		let minutes = self.0.as_secs() / 60;
+		let (hours, minutes) = (minutes / 60, minutes % 60);
+		let (days, hours) = (hours / 24, hours % 24);
+		match (days, hours) {
+			(0, 0) => write!(formatter, "{minutes} min"),
+			(0, _) => write!(formatter, "{hours} h {minutes} min"),
+			_ => write!(formatter, "{days} d {hours} h"),
+		}
+	}
+}
+
+/// A dim label and its value, after a space.
+fn field(line: &mut Line, label: &str, value: Arguments) {
+	line.style(DIM);
+	line.print(format_args!("{label}"));
+	line.style(RESET);
+	line.print(format_args!(" {value}"));
+}
+
+/// The keys with what they do, the filter and the sampling interval; only the filter and the keys that end its typing
+/// while it is typed.
+fn key_help(mut line: Line, settings: &Settings) {
+	if settings.filter.is_editing() {
+		filter(&mut line, &settings.filter);
+		next_key(&mut line, "Enter", "Keep");
+		next_key(&mut line, "Esc", "Clear");
+		return;
+	}
+	key(&mut line, QUIT_KEY, "Quit");
+	for (sort_key, _, action) in SORT_KEYS {
+		next_key(&mut line, sort_key, action);
+	}
+	next_key(
+		&mut line,
+		TREE_KEY,
+		if settings.tree { "List" } else { "Tree" },
+	);
+	next_key(&mut line, OWNER_KEY, owner_name(settings.next_owner()));
+	line.repeat(' ', GAP);
+	filter(&mut line, &settings.filter);
+	next_key(&mut line, "+/-", "Refresh");
+	line.print(format_args!(" {:.1} s", settings.interval().as_secs_f32()));
+}
+
+/// The time the graphs span, when they are shown.
+fn history_span(line: &mut Line, layout: &Layout, settings: &Settings) {
+	if let Summary::History { grid, .. } = layout.summary {
+		let seconds = settings.interval().as_secs_f32() * grid.samples(layout.width) as f32;
+		let (span, unit) = if seconds >= HISTORY_MINUTES_FROM {
+			(seconds / 60.0, "min")
+		} else {
+			(seconds, "s")
+		};
+		line.repeat(' ', GAP);
+		field(line, "History", format_args!("{span:.0} {unit}"));
+	}
+}
+
+/// The filter key with the text, in a field when there is text or it is typed, with a cursor while it is typed.
+fn filter(line: &mut Line, filter: &Filter) {
+	key(line, FILTER_KEY, "Filter");
+	if filter.text().is_empty() && !filter.is_editing() {
+		return;
+	}
+	line.print(format_args!(" "));
+	line.style(FIELD);
+	line.print(format_args!("{}", filter.text()));
+	if filter.is_editing() {
+		line.print(format_args!("▏"));
+	}
+	line.style(RESET);
+}
+
+/// A key and what it does, after the gap from the entry before.
+fn next_key(line: &mut Line, name: impl Display, action: &str) {
+	line.repeat(' ', GAP);
+	key(line, name, action);
+}
+
+fn key(line: &mut Line, name: impl Display, action: &str) {
+	line.style(ACCENT);
+	line.print(format_args!("{name}"));
+	line.style(RESET);
+	line.print(format_args!(" {action}"));
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn uptime_shows_its_two_largest_units() {
+		let minutes = |minutes: u64| Uptime(Duration::from_secs(minutes * 60)).to_string();
+
+		assert_eq!(minutes(12), "12 min");
+		assert_eq!(minutes(3 * 60 + 41), "3 h 41 min");
+		assert_eq!(minutes((2 * 24 + 5) * 60 + 59), "2 d 5 h");
+	}
+}

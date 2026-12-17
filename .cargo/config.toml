@@ -1,0 +1,16 @@
+# Links the Visual C++ runtime into ctop.exe, so it runs on a Windows without the Visual C++ Redistributable. The
+# universal C runtime stays a system library, part of every Windows 10 and 11, which keeps the binary 80 KB smaller
+# than linking it in too.
+[target.x86_64-pc-windows-msvc]
+#
+# user32 and advapi32 load only when first called, as they are rarely needed and would add half a megabyte to the
+# memory of ctop: user32 tells the console window's class outside Windows Terminal, advapi32 names the accounts of
+# other users' processes, which only an administrator sees.
+rustflags = [
+	"-C", "target-feature=+crt-static",
+	"-C", "link-arg=/NODEFAULTLIB:libucrt.lib",
+	"-C", "link-arg=/DEFAULTLIB:ucrt.lib",
+	"-C", "link-arg=/DELAYLOAD:user32.dll",
+	"-C", "link-arg=/DELAYLOAD:advapi32.dll",
+	"-C", "link-arg=delayimp.lib",
+]
