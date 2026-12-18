@@ -20,7 +20,7 @@ use crate::settings::{FILTER_KEY, OWNER_KEY, QUIT_KEY, SORT_KEYS, Settings, TREE
 use self::graphs::Blocks;
 use self::style::{ACCENT, DIM, FIELD};
 use self::trend::{Change, WHOLE};
-use self::units::gigabytes;
+use self::units::{byte_unit, gigabytes};
 
 /// Cells between the entries of the key help and of the system line.
 const GAP: usize = 2;
@@ -94,7 +94,8 @@ fn core_grid(frame: &mut Frame, layout: &Layout, monitor: &Monitor) {
 	}
 }
 
-/// The uptime, the processes shown of all and their owner, the number of threads, the battery and the power mode.
+/// The uptime, the processes shown of all and their owner, the number of threads, the free space of the fixed drives,
+/// the battery and the power mode.
 fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 	field(line, "Uptime", format_args!("{}", Uptime(monitor.uptime())));
 	line.repeat(' ', GAP);
@@ -107,6 +108,7 @@ fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 		counted(monitor.earlier().threads.into(), threads.into()),
 		format_args!("{threads}"),
 	);
+	free_space(line, monitor);
 	battery(line, monitor);
 	line.repeat(' ', GAP);
 	field(
@@ -149,6 +151,27 @@ fn battery(line: &mut Line, monitor: &Monitor) {
 		percent.style(WHOLE, RESET),
 		format_args!("{}%{charging}", battery.percent),
 	);
+}
+
+/// The free space of each fixed drive, as `C: 412 GB`, after a label.
+fn free_space(line: &mut Line, monitor: &Monitor) {
+	let earlier = &monitor.earlier().free_space;
+	let mut drives = monitor.free_space().drives().peekable();
+	if drives.peek().is_none() {
+		return;
+	}
+	line.repeat(' ', GAP);
+	line.style(DIM);
+	line.text("Free");
+	for (drive, free) in drives {
+		let free = free as f64;
+		let (divisor, unit) = byte_unit(free);
+		let change = Change::since(earlier.of(drive).map(|before| before as f64), free);
+		line.style(DIM);
+		line.print(format_args!(" {drive}:"));
+		line.style(change.style(divisor, RESET));
+		line.print(format_args!(" {:.0} {unit}", free / divisor));
+	}
 }
 
 /// What the key help and the system line call the processes of an owner, or all of them.

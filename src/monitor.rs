@@ -13,6 +13,7 @@ use crate::command_lines::CommandLines;
 use crate::core_kinds::CoreKinds;
 use crate::cpu::{CpuMonitor, MAX_PROCESSORS};
 use crate::disks::Disks;
+use crate::free_space::{FixedDrives, FreeSpace};
 use crate::history::{History, Stack};
 use crate::memory::Memory;
 use crate::network::NetworkAdapters;
@@ -21,6 +22,7 @@ use crate::power::PowerWatch;
 use crate::processes::{Process, ProcessTable};
 use crate::shown::{Branch, Selection, ShownProcesses};
 use crate::traffic::{Throughput, ThroughputMeter};
+use crate::win32;
 
 /// Time between the baseline sample and the first one shown, so the first frame already has the load of processes.
 const WARM_UP: Duration = Duration::from_millis(250);
@@ -48,6 +50,7 @@ pub struct Readings {
 	pub processes: usize,
 	pub threads: u32,
 	pub battery: Option<Battery>,
+	pub free_space: FreeSpace,
 }
 
 impl Default for Readings {
@@ -62,6 +65,7 @@ impl Default for Readings {
 			processes: 0,
 			threads: 0,
 			battery: None,
+			free_space: FreeSpace::default(),
 		}
 	}
 }
@@ -78,6 +82,8 @@ pub struct Monitor {
 	memory: Memory,
 	disks: Disks,
 	disk: ThroughputMeter,
+	fixed_drives: FixedDrives,
+	free_space: FreeSpace,
 	network_adapters: NetworkAdapters,
 	network: ThroughputMeter,
 	power: PowerWatch,
@@ -101,6 +107,8 @@ impl Monitor {
 			memory: Memory::default(),
 			disks: Disks::open(),
 			disk: ThroughputMeter::default(),
+			fixed_drives: FixedDrives::default(),
+			free_space: FreeSpace::default(),
 			network_adapters: NetworkAdapters::list()?,
 			network: ThroughputMeter::default(),
 			power: PowerWatch::start()?,
@@ -212,6 +220,11 @@ impl Monitor {
 		self.disk.throughput()
 	}
 
+	/// Free space of the fixed drives.
+	pub fn free_space(&self) -> &FreeSpace {
+		&self.free_space
+	}
+
 	/// Bytes received and sent per second by the network adapters.
 	pub fn network(&self) -> Throughput {
 		self.network.throughput()
@@ -251,8 +264,11 @@ impl Monitor {
 		self.owners.forget_unlisted(&self.processes);
 		self.command_lines.forget_unlisted(&self.processes);
 		self.memory = Memory::read()?;
-		self.disks.follow_changes();
+		let drive_letters = win32::drive_letters();
+		self.disks.follow_changes(drive_letters);
 		self.disk.count(self.disks.traffic(), seconds);
+		self.fixed_drives.follow(drive_letters);
+		self.free_space = self.fixed_drives.free_space();
 		self.network_adapters.follow_changes()?;
 		self.network.count(self.network_adapters.traffic(), seconds);
 		self.battery = Battery::read();
@@ -276,6 +292,7 @@ impl Monitor {
 			processes: self.processes.count(),
 			threads: self.processes.thread_count(),
 			battery: self.battery,
+			free_space: self.free_space,
 		}
 	}
 }

@@ -8,7 +8,7 @@ A lightweight, htop-like system monitor for the Windows console, made to cost th
   each core on processors with performance and efficiency cores, and the average clock speed in GHz.
 - **Memory**: physical memory in use.
 - **Disk and network**: bytes read and written by the physical disks, received and sent by the physical network
-  adapters.
+  adapters, and the free space of each fixed drive.
 - **History**: graphs of the CPU, RAM, disk and network over time. When the console is too small for them, bars of the
   CPU and RAM load take their place.
 - **System**: the effective power mode, the uptime and, on computers with one, the battery.

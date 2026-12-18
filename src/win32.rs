@@ -4,6 +4,7 @@ use std::io;
 use std::os::windows::io::{HandleOrNull, OwnedHandle};
 
 use windows_sys::Win32::Foundation::{ERROR_SUCCESS, WIN32_ERROR};
+use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::core::BOOL;
 
@@ -21,6 +22,12 @@ pub fn check_error(error: WIN32_ERROR) -> io::Result<()> {
 		return Err(io::Error::from_raw_os_error(error.cast_signed()));
 	}
 	Ok(())
+}
+
+/// The drive letters in use, as bits from A at bit 0.
+pub fn drive_letters() -> u32 {
+	// SAFETY: plain query without arguments.
+	unsafe { GetLogicalDrives() }
 }
 
 /// Opens a process for limited queries; `None` when the system refuses, as for some protected processes.

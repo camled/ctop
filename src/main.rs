@@ -9,6 +9,7 @@ mod core_kinds;
 mod cpu;
 mod disks;
 mod filter;
+mod free_space;
 mod history;
 mod layout;
 mod memory;

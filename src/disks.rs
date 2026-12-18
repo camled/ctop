@@ -4,7 +4,7 @@ use std::os::windows::io::{AsRawHandle, HandleOrInvalid, OwnedHandle};
 use std::ptr;
 
 use windows_sys::Win32::Storage::FileSystem::{
-	CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives, OPEN_EXISTING,
+	CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE};
@@ -27,15 +27,15 @@ impl Disks {
 	pub fn open() -> Self {
 		let mut disks = Self {
 			handles: Vec::new(),
-			volumes: drive_letters(),
+			volumes: win32::drive_letters(),
 		};
 		disks.open_all();
 		disks
 	}
 
-	/// Opens the disks again when drive letters came or went, as when a drive is plugged in or removed.
-	pub fn follow_changes(&mut self) {
-		let volumes = drive_letters();
+	/// Opens the disks again when the drive letters in use differ from those when they were opened, as when a drive is
+	/// plugged in or removed.
+	pub fn follow_changes(&mut self, volumes: u32) {
 		if volumes != self.volumes {
 			self.volumes = volumes;
 			self.open_all();
@@ -54,11 +54,6 @@ impl Disks {
 		self.handles.clear();
 		self.handles.extend((0..MAX_DISKS).filter_map(open_disk));
 	}
-}
-
-fn drive_letters() -> u32 {
-	// SAFETY: plain query without arguments.
-	unsafe { GetLogicalDrives() }
 }
 
 /// The physical disk of the number, or `None` when there is no such disk, which is expected for most numbers.
