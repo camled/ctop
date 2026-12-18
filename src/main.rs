@@ -57,7 +57,7 @@ fn run() -> io::Result<()> {
 	yield_to_other_programs()?;
 	let mut console = Console::open()?;
 	let mut monitor = Monitor::start()?;
-	let mut display = Display::for_console(&console);
+	let mut display = Display::for_terminal();
 	let mut settings = Settings::default();
 	let mut next_sample = Instant::now();
 	loop {
@@ -90,11 +90,11 @@ struct Display {
 }
 
 impl Display {
-	fn for_console(console: &Console) -> Self {
+	fn for_terminal() -> Self {
 		Self {
 			frame: Frame::default(),
 			screen: Screen::default(),
-			view: View::for_console(console),
+			view: View::for_terminal(),
 		}
 	}
 
@@ -107,20 +107,14 @@ impl Display {
 	) -> io::Result<()> {
 		let size = console.size()?;
 		let layout = Layout::new(size, monitor.cpu().cores().len());
-		if settings.owner.is_some() {
-			monitor.follow_owners();
-		}
-		if settings.tree {
-			monitor.arrange_process_tree(settings.selection());
-		} else {
-			monitor.rank_processes(settings.selection());
-		}
-		let (rows, columns) = (layout.process_rows, layout.process_columns);
+		monitor.arrange_processes(settings.selection());
+		let rows = 0..layout.process_rows;
+		let columns = layout.process_columns;
 		if columns.user {
-			monitor.follow_shown_owners(rows);
+			monitor.learn_shown_owners(rows.clone());
 		}
 		if columns.command_line_width > 0 {
-			monitor.follow_command_lines(rows);
+			monitor.learn_command_lines(rows);
 		}
 		self.view.draw(&mut self.frame, &layout, monitor, settings);
 		self.screen.show(&mut self.frame, size, console)

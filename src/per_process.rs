@@ -10,27 +10,24 @@ use crate::processes::{ProcessKey, ProcessTable};
 type FixedHasher = BuildHasherDefault<DefaultHasher>;
 
 /// What was learned about each process, kept for its life.
+#[derive(Default)]
 pub struct PerProcess<T> {
 	known: HashMap<ProcessKey, T, FixedHasher>,
 }
 
-impl<T> Default for PerProcess<T> {
-	fn default() -> Self {
-		Self {
-			known: HashMap::default(),
-		}
-	}
-}
-
 impl<T> PerProcess<T> {
-	/// Forgets ended processes and learns about the given processes that are new.
-	pub fn follow(
+	/// Forgets the processes the table no longer lists; the table changes only with a sample, so once per sample is
+	/// enough.
+	pub fn forget_unlisted(&mut self, table: &ProcessTable) {
+		self.known.retain(|&key, _| table.is_running(key));
+	}
+
+	/// Learns about the given processes that are new.
+	pub fn learn(
 		&mut self,
-		table: &ProcessTable,
 		processes: impl Iterator<Item = ProcessKey>,
 		mut learn: impl FnMut(ProcessKey) -> T,
 	) {
-		self.known.retain(|&key, _| table.is_running(key));
 		for key in processes {
 			self.known.entry(key).or_insert_with(|| learn(key));
 		}

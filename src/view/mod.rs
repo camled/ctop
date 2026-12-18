@@ -10,7 +10,6 @@ mod units;
 use std::fmt::{self, Arguments, Display};
 use std::time::Duration;
 
-use crate::console::Console;
 use crate::filter::Filter;
 use crate::layout::{Layout, Summary};
 use crate::monitor::Monitor;
@@ -35,9 +34,9 @@ pub struct View {
 
 impl View {
 	/// A view for the terminal that draws the console.
-	pub fn for_console(console: &Console) -> Self {
+	pub fn for_terminal() -> Self {
 		Self {
-			blocks: Blocks::for_console(console),
+			blocks: Blocks::for_terminal(),
 		}
 	}
 
@@ -50,14 +49,17 @@ impl View {
 				space_before_memory,
 			} => {
 				bars::cpu_total(line(frame, layout), monitor);
-				core_grid(frame, layout, space_before_cores, monitor);
+				if space_before_cores {
+					frame.line(0);
+				}
+				core_grid(frame, layout, monitor);
 				if space_before_memory {
 					frame.line(0);
 				}
 				bars::memory(frame, layout, monitor);
 			}
 			Summary::History { grid, space_before } => {
-				core_grid(frame, layout, false, monitor);
+				core_grid(frame, layout, monitor);
 				if space_before {
 					frame.line(0);
 				}
@@ -85,60 +87,67 @@ fn line<'a>(frame: &'a mut Frame, layout: &Layout) -> Line<'a> {
 	frame.line(layout.width)
 }
 
-/// The processor grid, when the layout has room for it, under an empty line when asked.
-fn core_grid(frame: &mut Frame, layout: &Layout, space_before: bool, monitor: &Monitor) {
+/// The processor grid, when the layout has room for it.
+fn core_grid(frame: &mut Frame, layout: &Layout, monitor: &Monitor) {
 	if let Some(grid) = layout.core_grid {
-		if space_before {
-			frame.line(0);
-		}
 		bars::core_grid(frame, layout, grid, monitor);
 	}
 }
 
 /// The uptime, the processes shown of all and their owner, the number of threads, the battery and the power mode.
 fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
-	let processes = monitor.processes();
 	field(line, "Uptime", format_args!("{}", Uptime(monitor.uptime())));
 	line.repeat(' ', GAP);
-	line.style(DIM);
-	match owner {
-		None => line.print(format_args!("Processes")),
-		Some(owner) => line.print(format_args!("{} processes", owner_name(Some(owner)))),
-	}
-	line.style(RESET);
-	let earlier = monitor.earlier();
-	let (shown, count) = (monitor.shown_count(), processes.count());
-	if shown < count {
-		line.print(format_args!(" {shown} /"));
-	}
-	line.style(counted(earlier.processes as f64, count as f64));
-	line.print(format_args!(" {count}"));
+	process_count(line, monitor, owner);
 	line.repeat(' ', GAP);
-	let threads = processes.thread_count();
+	let threads = monitor.processes().thread_count();
 	styled_field(
 		line,
 		"Threads",
-		counted(earlier.threads.into(), threads.into()),
+		counted(monitor.earlier().threads.into(), threads.into()),
 		format_args!("{threads}"),
 	);
-	if let Some(battery) = monitor.battery() {
-		let before = earlier
-			.battery
-			.map_or(battery.percent, |earlier| earlier.percent);
-		let charging = if battery.charging { " charging" } else { "" };
-		line.repeat(' ', GAP);
-		styled_field(
-			line,
-			"Battery",
-			counted(before.into(), battery.percent.into()),
-			format_args!("{}%{charging}", battery.percent),
-		);
-	}
+	battery(line, monitor);
 	line.repeat(' ', GAP);
 	field(
 		line,
 		"Power mode",
 		format_args!("{}", monitor.power_mode().unwrap_or("—")),
+	);
+}
+
+/// The processes of the owner, or all, with how many of them are shown when the filter leaves some out.
+fn process_count(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
+	line.style(DIM);
+	match owner {
+		None => line.text("Processes"),
+		Some(_) => line.print(format_args!("{} processes", owner_name(owner))),
+	}
+	line.style(RESET);
+	let (shown, count) = (monitor.shown_count(), monitor.processes().count());
+	if shown < count {
+		line.print(format_args!(" {shown} /"));
+	}
+	line.style(counted(monitor.earlier().processes as f64, count as f64));
+	line.print(format_args!(" {count}"));
+}
+
+/// The battery's charge, on computers with a battery.
+fn battery(line: &mut Line, monitor: &Monitor) {
+	let Some(battery) = monitor.battery() else {
+		return;
+	};
+	let percent = Change::since(
+		monitor.earlier().battery.map(|earlier| earlier.percent),
+		battery.percent,
+	);
+	let charging = if battery.charging { " charging" } else { "" };
+	line.repeat(' ', GAP);
+	styled_field(
+		line,
+		"Battery",
+		percent.style(WHOLE, RESET),
+		format_args!("{}%{charging}", battery.percent),
 	);
 }
 
@@ -175,7 +184,7 @@ fn field(line: &mut Line, label: &str, value: Arguments) {
 /// A dim label and its value after a space, in the given style.
 fn styled_field(line: &mut Line, label: &str, style: &'static str, value: Arguments) {
 	line.style(DIM);
-	line.print(format_args!("{label}"));
+	line.text(label);
 	line.style(style);
 	line.print(format_args!(" {value}"));
 }
@@ -219,11 +228,7 @@ fn key_help(mut line: Line, settings: &Settings) {
 	for (sort_key, _, action) in SORT_KEYS {
 		next_key(&mut line, sort_key, action);
 	}
-	next_key(
-		&mut line,
-		TREE_KEY,
-		if settings.tree { "List" } else { "Tree" },
-	);
+	next_key(&mut line, TREE_KEY, settings.arrangement.other().name());
 	next_key(&mut line, OWNER_KEY, owner_name(settings.next_owner()));
 	line.repeat(' ', GAP);
 	filter(&mut line, &settings.filter);
@@ -248,14 +253,14 @@ fn history_span(line: &mut Line, layout: &Layout, settings: &Settings) {
 /// The filter key with the text, in a field when there is text or it is typed, with a cursor while it is typed.
 fn filter(line: &mut Line, filter: &Filter) {
 	key(line, FILTER_KEY, "Filter");
-	if filter.text().is_empty() && !filter.is_editing() {
+	if filter.is_clear() {
 		return;
 	}
-	line.print(format_args!(" "));
+	line.text(" ");
 	line.style(FIELD);
-	line.print(format_args!("{}", filter.text()));
+	line.text(filter.text());
 	if filter.is_editing() {
-		line.print(format_args!("▏"));
+		line.text("▏");
 	}
 	line.style(RESET);
 }

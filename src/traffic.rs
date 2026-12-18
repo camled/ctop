@@ -59,10 +59,15 @@ impl ThroughputMeter {
 }
 
 fn per_second(before: u64, after: u64, seconds: f32) -> f32 {
-	if seconds <= 0.0 {
+	rate(after.saturating_sub(before) as f32, seconds)
+}
+
+/// An amount over a whole, as bytes over seconds; 0 when the whole is empty, as before the first sample.
+pub fn rate(amount: f32, whole: f32) -> f32 {
+	if whole <= 0.0 {
 		return 0.0;
 	}
-	after.saturating_sub(before) as f32 / seconds
+	amount / whole
 }
 
 #[cfg(test)]

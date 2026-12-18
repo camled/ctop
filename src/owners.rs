@@ -53,11 +53,16 @@ impl Owners {
 		})
 	}
 
-	/// Forgets the owners of ended processes and asks those of the given processes that are new.
-	pub fn follow(&mut self, table: &ProcessTable, processes: impl Iterator<Item = ProcessKey>) {
+	/// Forgets the owners of the processes the table no longer lists.
+	pub fn forget_unlisted(&mut self, table: &ProcessTable) {
+		self.known.forget_unlisted(table);
+	}
+
+	/// Asks the owners of the given processes that are new.
+	pub fn learn(&mut self, processes: impl Iterator<Item = ProcessKey>) {
 		let accounts = &mut self.accounts;
 		self.known
-			.follow(table, processes, |key| accounts.of_process(key.id));
+			.learn(processes, |key| accounts.of_process(key.id));
 	}
 
 	/// Who runs the process; the system for processes not asked or that cannot be asked.

@@ -15,6 +15,11 @@ impl Filter {
 		&self.text
 	}
 
+	/// Whether there is no text and none is typed, which lets every process through.
+	pub fn is_clear(&self) -> bool {
+		self.text.is_empty() && !self.editing
+	}
+
 	/// Whether keys go into the text.
 	pub fn is_editing(&self) -> bool {
 		self.editing

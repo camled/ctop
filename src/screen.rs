@@ -67,6 +67,11 @@ impl Line<'_> {
 		}
 	}
 
+	/// Appends text, as far as there is room.
+	pub fn text(&mut self, text: &str) {
+		text.chars().for_each(|character| self.push(character));
+	}
+
 	/// Appends formatted text, as far as there is room.
 	pub fn print(&mut self, text: fmt::Arguments) {
 		// Writing into a `Line` cannot fail: it drops what does not fit.

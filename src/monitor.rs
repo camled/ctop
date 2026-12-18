@@ -1,6 +1,7 @@
 //! All readings of the system, sampled together, with their history.
 
 use std::io;
+use std::ops::Range;
 use std::thread;
 use std::time::Duration;
 
@@ -140,40 +141,30 @@ impl Monitor {
 		Ok(())
 	}
 
-	/// Shows the selected processes in order, the busiest first.
-	pub fn rank_processes(&mut self, selection: Selection) {
-		self.shown.rank(&self.processes, &self.owners, selection);
+	/// Shows the selected processes in order, as a list or a tree; learns the owners of all processes first when the
+	/// selection goes by owner.
+	pub fn arrange_processes(&mut self, selection: Selection) {
+		if selection.owner.is_some() {
+			self.owners
+				.learn(self.processes.all().iter().map(|process| process.key));
+		}
+		self.shown.arrange(&self.processes, &self.owners, selection);
 	}
 
-	/// Shows the processes as a tree, children in order: the selected processes and their ancestors.
-	pub fn arrange_process_tree(&mut self, selection: Selection) {
-		self.shown
-			.arrange_tree(&self.processes, &self.owners, selection);
+	/// Learns the owners of the processes shown in the range of rows.
+	pub fn learn_shown_owners(&mut self, rows: Range<usize>) {
+		self.owners.learn(self.shown.keys(&self.processes, rows));
 	}
 
-	/// Keeps the owners of all processes known, which choosing processes by owner needs.
-	pub fn follow_owners(&mut self) {
-		let all = self.processes.all().iter().map(|process| process.key);
-		self.owners.follow(&self.processes, all);
-	}
-
-	/// Keeps the owners of the first `count` processes shown known.
-	pub fn follow_shown_owners(&mut self, count: usize) {
-		let shown = self.shown.first(&self.processes, count);
-		self.owners
-			.follow(&self.processes, shown.map(|(process, _)| process.key));
-	}
-
-	/// Keeps the command lines of the first `count` processes shown known.
-	pub fn follow_command_lines(&mut self, count: usize) {
-		let shown = self.shown.first(&self.processes, count);
+	/// Learns the command lines of the processes shown in the range of rows.
+	pub fn learn_command_lines(&mut self, rows: Range<usize>) {
 		self.command_lines
-			.follow(&self.processes, shown.map(|(process, _)| process.key));
+			.learn(self.shown.keys(&self.processes, rows));
 	}
 
-	/// The first `count` processes shown, or all when there are fewer, with their places in the tree.
-	pub fn shown_processes(&self, count: usize) -> impl Iterator<Item = (&Process, Branch)> {
-		self.shown.first(&self.processes, count)
+	/// The processes shown in the range of rows, as far as there are any, with their places in the tree.
+	pub fn shown_processes(&self, rows: Range<usize>) -> impl Iterator<Item = (&Process, Branch)> {
+		self.shown.window(&self.processes, rows)
 	}
 
 	/// Number of processes shown, of all in the list or the tree, not only of those that fit.
@@ -257,6 +248,8 @@ impl Monitor {
 		self.clock.sample()?;
 		let seconds = self.cpu.seconds();
 		self.processes.sample(seconds)?;
+		self.owners.forget_unlisted(&self.processes);
+		self.command_lines.forget_unlisted(&self.processes);
 		self.memory = Memory::read()?;
 		self.disks.follow_changes();
 		self.disk.count(self.disks.traffic(), seconds);

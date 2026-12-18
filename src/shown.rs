@@ -2,17 +2,47 @@
 //! started them.
 
 use std::cmp::Ordering;
+use std::ops::Range;
 
 use crate::owners::{Owner, Owners};
-use crate::processes::{Process, ProcessTable, SortKey};
+use crate::processes::{Process, ProcessKey, ProcessTable, SortKey};
 
 /// The end of a list of children.
 const END: u32 = u32::MAX;
 
-/// Which processes are shown, and in which order.
+/// How the processes shown are arranged.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Arrangement {
+	/// A plain list, the busiest first.
+	#[default]
+	List,
+	/// Processes under the processes that started them, children in order.
+	Tree,
+}
+
+impl Arrangement {
+	/// The arrangement the tree key switches to.
+	pub fn other(self) -> Self {
+		match self {
+			Self::List => Self::Tree,
+			Self::Tree => Self::List,
+		}
+	}
+
+	/// What the key help calls the arrangement.
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::List => "List",
+			Self::Tree => "Tree",
+		}
+	}
+}
+
+/// Which processes are shown, and in which order and arrangement.
 #[derive(Clone, Copy, Debug)]
 pub struct Selection<'a> {
 	pub sort: SortKey,
+	pub arrangement: Arrangement,
 	/// Text the name must contain, in any case.
 	pub name: &'a str,
 	/// The owner the processes must have; `None` for all.
@@ -28,6 +58,18 @@ pub struct Branch {
 	pub continuing: u64,
 	/// Whether no sibling follows the process.
 	pub last: bool,
+}
+
+impl Branch {
+	/// Whether the line of the ancestor at the depth runs on past the process, to siblings of that ancestor below.
+	pub fn continues_at(self, depth: u32) -> bool {
+		self.continuing.checked_shr(depth).unwrap_or(0) & 1 == 1
+	}
+}
+
+/// The lines that run on past the children of a process at the depth that has siblings below.
+fn continuing_past(continuing: u64, depth: u32) -> u64 {
+	continuing | 1u64.checked_shl(depth).unwrap_or(0)
 }
 
 /// A shown process: its index in the sample and its place in the tree.
@@ -49,49 +91,36 @@ pub struct ShownProcesses {
 }
 
 impl ShownProcesses {
-	/// Shows the selected processes in order, the busiest first.
-	pub fn rank(&mut self, table: &ProcessTable, owners: &Owners, selection: Selection) {
-		self.lower_name(selection.name);
+	/// Shows the selected processes in order: as a list, or as a tree of the selected processes and their ancestors.
+	pub fn arrange(&mut self, table: &ProcessTable, owners: &Owners, selection: Selection) {
+		self.name.clear();
+		self.name
+			.extend(selection.name.chars().flat_map(char::to_lowercase));
 		let criteria = Criteria {
 			table,
 			owners,
 			owner: selection.owner,
 			name: &self.name,
 		};
+		let all = 0..table.all().len() as u32;
 		self.ordered.clear();
-		self.ordered
-			.extend((0..table.all().len() as u32).filter(|&index| criteria.passes(index)));
-		sort_indices(&mut self.ordered, &in_order_of(table.all(), selection.sort));
 		self.rows.clear();
-		self.rows.extend(self.ordered.iter().map(|&index| Row {
-			index,
-			branch: Branch::default(),
-		}));
-	}
-
-	/// Shows the processes under the processes that started them, children in order: the selected processes and their
-	/// ancestors.
-	pub fn arrange_tree(&mut self, table: &ProcessTable, owners: &Owners, selection: Selection) {
-		self.lower_name(selection.name);
-		let count = table.all().len();
-		self.ordered.clear();
-		self.ordered.extend(0..count as u32);
-		sort_indices(&mut self.ordered, &in_order_of(table.all(), selection.sort));
-		self.tree.link(table, &self.ordered);
-		let criteria = Criteria {
-			table,
-			owners,
-			owner: selection.owner,
-			name: &self.name,
-		};
-		self.tree.kept.clear();
-		self.tree
-			.kept
-			.extend((0..count as u32).map(|index| criteria.passes(index)));
-		self.tree.keep_ancestors(table);
-		self.rows.clear();
-		self.tree
-			.add_rows(&mut self.rows, self.tree.first_child[count], 0, 0);
+		match selection.arrangement {
+			Arrangement::List => {
+				self.ordered
+					.extend(all.filter(|&index| criteria.passes(index)));
+				sort_indices(&mut self.ordered, &in_order_of(table, selection.sort));
+				self.rows.extend(self.ordered.iter().map(|&index| Row {
+					index,
+					branch: Branch::default(),
+				}));
+			}
+			Arrangement::Tree => {
+				self.ordered.extend(all);
+				sort_indices(&mut self.ordered, &in_order_of(table, selection.sort));
+				self.tree.arrange(&mut self.rows, &self.ordered, &criteria);
+			}
+		}
 	}
 
 	/// Number of processes shown, of all in the list or the tree, not only of those that fit.
@@ -99,21 +128,26 @@ impl ShownProcesses {
 		self.rows.len()
 	}
 
-	/// The first `count` processes shown, or all when there are fewer, with their places in the tree.
-	pub fn first<'a>(
+	/// The processes shown in the range of rows, as far as there are any, with their places in the tree.
+	pub fn window<'a>(
 		&'a self,
 		table: &'a ProcessTable,
-		count: usize,
+		rows: Range<usize>,
 	) -> impl Iterator<Item = (&'a Process, Branch)> {
 		self.rows
 			.iter()
-			.take(count)
-			.map(|row| (&table.all()[row.index as usize], row.branch))
+			.skip(rows.start)
+			.take(rows.len())
+			.map(|row| (table.at(row.index), row.branch))
 	}
 
-	fn lower_name(&mut self, name: &str) {
-		self.name.clear();
-		self.name.extend(name.chars().flat_map(char::to_lowercase));
+	/// The processes shown in the range of rows, as far as there are any.
+	pub fn keys<'a>(
+		&'a self,
+		table: &'a ProcessTable,
+		rows: Range<usize>,
+	) -> impl Iterator<Item = ProcessKey> + 'a {
+		self.window(table, rows).map(|(process, _)| process.key)
 	}
 }
 
@@ -128,7 +162,7 @@ struct Criteria<'a> {
 
 impl Criteria<'_> {
 	fn passes(&self, index: u32) -> bool {
-		let process = &self.table.all()[index as usize];
+		let process = self.table.at(index);
 		self.owner
 			.is_none_or(|owner| self.owners.of(process.key) == owner)
 			&& contains(
@@ -149,6 +183,19 @@ struct Tree {
 }
 
 impl Tree {
+	/// Puts the rows of the tree in place: the processes that pass the criteria and their ancestors, each followed by
+	/// its children, in the given order.
+	fn arrange(&mut self, rows: &mut Vec<Row>, ordered: &[u32], criteria: &Criteria) {
+		let table = criteria.table;
+		let count = table.all().len();
+		self.link(table, ordered);
+		self.kept.clear();
+		self.kept
+			.extend((0..count as u32).map(|index| criteria.passes(index)));
+		self.keep_ancestors(table);
+		self.add_rows(rows, self.first_child[count], 0, 0);
+	}
+
 	/// Links each process, in `ordered`, to its parent and siblings, the processes without a running parent to the
 	/// extra root node.
 	fn link(&mut self, table: &ProcessTable, ordered: &[u32]) {
@@ -204,7 +251,7 @@ impl Tree {
 			let below = if last {
 				continuing
 			} else {
-				continuing | 1u64.checked_shl(depth).unwrap_or(0)
+				continuing_past(continuing, depth)
 			};
 			self.add_rows(rows, self.first_child[index as usize], depth + 1, below);
 			index = next;
@@ -214,10 +261,10 @@ impl Tree {
 
 /// Order of the key over indices of the processes; processes that tie keep the order of their ids, so equal rows do
 /// not swap places from frame to frame.
-fn in_order_of(processes: &[Process], key: SortKey) -> impl Fn(u32, u32) -> Ordering {
+fn in_order_of(table: &ProcessTable, key: SortKey) -> impl Fn(u32, u32) -> Ordering {
 	let order = key.order();
 	move |a, b| {
-		let (a, b) = (&processes[a as usize], &processes[b as usize]);
+		let (a, b) = (table.at(a), table.at(b));
 		order(a, b).then(a.key.id.cmp(&b.key.id))
 	}
 }
@@ -251,20 +298,28 @@ mod tests {
 
 	fn owners_of(table: &ProcessTable) -> Owners {
 		let mut owners = Owners::new().unwrap();
-		owners.follow(table, table.all().iter().map(|process| process.key));
+		owners.learn(table.all().iter().map(|process| process.key));
 		owners
 	}
 
 	fn named(name: &str) -> Selection<'_> {
 		Selection {
 			sort: SortKey::Cpu,
+			arrangement: Arrangement::List,
 			name,
 			owner: None,
 		}
 	}
 
+	fn tree_named(name: &str) -> Selection<'_> {
+		Selection {
+			arrangement: Arrangement::Tree,
+			..named(name)
+		}
+	}
+
 	fn shown<'a>(shown: &'a ShownProcesses, table: &'a ProcessTable) -> Vec<(&'a Process, Branch)> {
-		shown.first(table, usize::MAX).collect()
+		shown.window(table, 0..usize::MAX).collect()
 	}
 
 	#[test]
@@ -272,7 +327,7 @@ mod tests {
 		let table = sampled();
 		let mut tree = ShownProcesses::default();
 
-		tree.arrange_tree(&table, &owners_of(&table), named(""));
+		tree.arrange(&table, &owners_of(&table), tree_named(""));
 
 		let rows = shown(&tree, &table);
 		assert_eq!(rows.len(), table.all().len());
@@ -298,7 +353,7 @@ mod tests {
 		let table = sampled();
 		let mut tree = ShownProcesses::default();
 
-		tree.arrange_tree(&table, &owners_of(&table), named("CTOP"));
+		tree.arrange(&table, &owners_of(&table), tree_named("CTOP"));
 
 		let rows = shown(&tree, &table);
 		let own = rows
@@ -314,7 +369,7 @@ mod tests {
 		let table = sampled();
 		let mut list = ShownProcesses::default();
 
-		list.rank(&table, &owners_of(&table), named("CTOP"));
+		list.arrange(&table, &owners_of(&table), named("CTOP"));
 
 		let names: Vec<String> = shown(&list, &table)
 			.iter()
@@ -335,7 +390,7 @@ mod tests {
 		let owners = owners_of(&table);
 		let mut list = ShownProcesses::default();
 
-		list.rank(
+		list.arrange(
 			&table,
 			&owners,
 			Selection {

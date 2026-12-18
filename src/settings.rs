@@ -6,7 +6,7 @@ use crate::console::{CTRL_C, ESCAPE};
 use crate::filter::Filter;
 use crate::owners::Owner;
 use crate::processes::SortKey;
-use crate::shown::Selection;
+use crate::shown::{Arrangement, Selection};
 
 /// Sampling intervals the user can step through.
 const INTERVALS: [Duration; 7] = [
@@ -39,8 +39,7 @@ pub const SORT_KEYS: [(char, SortKey, &str); 3] = [
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Settings {
 	pub sort: SortKey,
-	/// Processes under the processes that started them instead of a plain list.
-	pub tree: bool,
+	pub arrangement: Arrangement,
 	/// The owner of the processes shown; `None` for all.
 	pub owner: Option<Owner>,
 	pub filter: Filter,
@@ -52,7 +51,7 @@ impl Default for Settings {
 	fn default() -> Self {
 		Self {
 			sort: SortKey::Cpu,
-			tree: false,
+			arrangement: Arrangement::List,
 			owner: None,
 			filter: Filter::default(),
 			interval: DEFAULT_INTERVAL,
@@ -66,23 +65,23 @@ impl Settings {
 	/// are.
 	pub fn after_key(self, key: char) -> Option<Self> {
 		match key {
-			CTRL_C => return None,
-			ESCAPE if self.filter == Filter::default() => return None,
-			ESCAPE => {
-				return Some(Self {
-					filter: Filter::default(),
-					..self
-				});
-			}
-			_ if self.filter.is_editing() => {
-				return Some(Self {
-					filter: self.filter.typed(key),
-					..self
-				});
-			}
-			_ => {}
+			CTRL_C => None,
+			ESCAPE if self.filter.is_clear() => None,
+			ESCAPE => Some(Self {
+				filter: Filter::default(),
+				..self
+			}),
+			_ if self.filter.is_editing() => Some(Self {
+				filter: self.filter.typed(key),
+				..self
+			}),
+			_ => self.after_command(key.to_ascii_lowercase()),
 		}
-		Some(match key.to_ascii_lowercase() {
+	}
+
+	/// The settings after a key that is not typed into the filter, in lower case; `None` for the quit key.
+	fn after_command(self, key: char) -> Option<Self> {
+		Some(match key {
 			QUIT_KEY => return None,
 			FILTER_KEY => Self {
 				filter: self.filter.opened(),
@@ -93,7 +92,7 @@ impl Settings {
 				..self
 			},
 			TREE_KEY => Self {
-				tree: !self.tree,
+				arrangement: self.arrangement.other(),
 				..self
 			},
 			'+' | '=' => Self {
@@ -124,6 +123,7 @@ impl Settings {
 	pub fn selection(&self) -> Selection<'_> {
 		Selection {
 			sort: self.sort,
+			arrangement: self.arrangement,
 			name: self.filter.text(),
 			owner: self.owner,
 		}
@@ -164,7 +164,7 @@ mod tests {
 		let typed = after("/tq").unwrap();
 
 		assert_eq!(typed.filter.text(), "tq");
-		assert!(!typed.tree);
+		assert_eq!(typed.arrangement, Arrangement::List);
 	}
 
 	#[test]
@@ -189,8 +189,8 @@ mod tests {
 
 	#[test]
 	fn tree_key_switches_between_tree_and_list() {
-		assert!(after("t").unwrap().tree);
-		assert!(!after("tT").unwrap().tree);
+		assert_eq!(after("t").unwrap().arrangement, Arrangement::Tree);
+		assert_eq!(after("tT").unwrap().arrangement, Arrangement::List);
 	}
 
 	#[test]

@@ -36,12 +36,12 @@ pub(super) fn draw(frame: &mut Frame, layout: &Layout, monitor: &Monitor, sort: 
 		frame.line(0);
 	}
 	header(line(frame, layout), layout.process_columns, sort);
-	for (process, branch) in monitor.shown_processes(layout.process_rows) {
+	for shown in monitor.shown_processes(0..layout.process_rows) {
 		row(
-			line(frame, layout),
+			&mut line(frame, layout),
 			layout.process_columns,
 			monitor,
-			(process, branch),
+			shown,
 		);
 	}
 }
@@ -100,7 +100,7 @@ fn header_cell(line: &mut Line, sorted: bool, text: Arguments) {
 }
 
 fn row(
-	mut line: Line,
+	line: &mut Line,
 	columns: ProcessColumns,
 	monitor: &Monitor,
 	(process, branch): (&Process, Branch),
@@ -110,11 +110,11 @@ fn row(
 		line.print(format_args!("{:>PID_WIDTH$}", process.key.id));
 		line.repeat(' ', NAME_GAP);
 	}
-	name(
-		&mut line,
-		columns.name_width,
-		branch,
+	let indent = branch_guides(line, columns.name_width, branch);
+	line.style(RESET);
+	line.fit(
 		monitor.processes().name(process),
+		columns.name_width - indent,
 	);
 	let (used, earlier) = (process.used, process.earlier.unwrap_or(process.used));
 	let cpu = Change::between(earlier.cpu, used.cpu);
@@ -126,7 +126,7 @@ fn row(
 	));
 	if columns.memory {
 		memory_size(
-			&mut line,
+			line,
 			Change::between(earlier.memory as f64, used.memory as f64),
 		);
 	}
@@ -168,21 +168,20 @@ fn dim_below(reading: f32, visible: f32) -> &'static str {
 	if reading < visible { DIM } else { RESET }
 }
 
-/// The name after the dim lines of its branch, which take no more than half the column.
-fn name(line: &mut Line, width: usize, branch: Branch, name: impl Iterator<Item = char> + Clone) {
+/// The dim lines of the branch before the name, which take no more than half the name column; returns their width.
+fn branch_guides(line: &mut Line, width: usize, branch: Branch) -> usize {
 	let guides = guides(branch).flat_map(str::chars).take(width / 2);
 	let indent = guides.clone().count();
 	line.style(DIM);
 	line.fit(guides, indent);
-	line.style(RESET);
-	line.fit(name, width - indent);
+	indent
 }
 
 /// What goes before the name of a process in the tree, three cells for each level below the roots: lines that run on
 /// past the ancestors with siblings below, and the branch to the process.
 fn guides(branch: Branch) -> impl Iterator<Item = &'static str> + Clone {
 	let ancestors = (1..branch.depth).map(move |depth| {
-		if branch.continuing.checked_shr(depth).unwrap_or(0) & 1 == 1 {
+		if branch.continues_at(depth) {
 			"│  "
 		} else {
 			"   "

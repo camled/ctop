@@ -26,6 +26,11 @@ pub struct Change {
 }
 
 impl Change {
+	/// A value now and in the sample before; steady when there was none.
+	pub fn since<T: Into<f64> + Copy>(before: Option<T>, now: T) -> Self {
+		Self::between(before.unwrap_or(now), now)
+	}
+
 	/// A value in the sample before and now.
 	pub fn between<T: Into<f64>>(before: T, now: T) -> Self {
 		Self {

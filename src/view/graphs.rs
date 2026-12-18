@@ -3,7 +3,7 @@
 
 use std::array;
 
-use crate::console::Console;
+use crate::console;
 use crate::history::{CAPACITY, History};
 use crate::layout::{HISTORY_GAP, HISTORY_GRAPHS, HISTORY_ROWS, HistoryGrid, Layout};
 use crate::monitor::Monitor;
@@ -110,22 +110,20 @@ impl Chart {
 		let earlier = monitor.earlier();
 		match self {
 			Self::Cpu => {
-				line.print(format_args!("CPU"));
+				line.text("CPU");
 				share(line, cpu_busy(monitor));
 				if let Some(megahertz) = monitor.megahertz() {
 					let gigahertz = |megahertz: f32| f64::from(megahertz) / 1000.0;
-					let gigahertz = Change::between(
-						gigahertz(earlier.megahertz.unwrap_or(megahertz)),
-						gigahertz(megahertz),
-					);
+					let gigahertz =
+						Change::since(earlier.megahertz.map(gigahertz), gigahertz(megahertz));
 					line.style(gigahertz.style(TWO_DECIMALS, DIM));
 					line.print(format_args!(" {:.2}", gigahertz.now));
 					line.style(DIM);
-					line.print(format_args!(" GHz"));
+					line.text(" GHz");
 				}
 			}
 			Self::Memory => {
-				line.print(format_args!("RAM"));
+				line.text("RAM");
 				share(line, memory_share(monitor));
 				let used = memory_used(monitor);
 				line.style(used.style(ONE_DECIMAL, DIM));
@@ -134,11 +132,11 @@ impl Chart {
 				line.print(format_args!("/{:.1} GB", gigabytes(monitor.memory().total)));
 			}
 			Self::Disk => {
-				line.print(format_args!("Disk"));
+				line.text("Disk");
 				traffic_caption(line, monitor.disk(), earlier.disk, &DISK_GRAPH);
 			}
 			Self::Network => {
-				line.print(format_args!("Net"));
+				line.text("Net");
 				traffic_caption(line, monitor.network(), earlier.network, &NETWORK_GRAPH);
 			}
 		}
@@ -156,8 +154,8 @@ impl Blocks {
 	const HALVES: Self = Self(&['▄', '█']);
 
 	/// Eighths where a pseudoconsole terminal finds them in another font, halves in the classic console window.
-	pub fn for_console(console: &Console) -> Self {
-		if console.is_pseudo_console() {
+	pub fn for_terminal() -> Self {
+		if console::is_pseudo_console() {
 			Self::EIGHTHS
 		} else {
 			Self::HALVES
@@ -212,22 +210,24 @@ pub(super) fn history(
 				blocks,
 			))
 		});
-		let mut caption = line(frame, layout);
-		for (column, graph) in graphs.iter().flatten().enumerate() {
-			if column > 0 {
-				caption.repeat(' ', HISTORY_GAP);
-			}
-			caption.cell(graph.width, |line| graph.chart.caption(line, monitor));
-		}
+		across(&mut line(frame, layout), &graphs, |line, graph| {
+			line.cell(graph.width, |line| graph.chart.caption(line, monitor));
+		});
 		for row in 0..HISTORY_ROWS {
-			let mut line = line(frame, layout);
-			for (column, graph) in graphs.iter().flatten().enumerate() {
-				if column > 0 {
-					line.repeat(' ', HISTORY_GAP);
-				}
-				graph.draw_row(&mut line, row);
-			}
+			across(&mut line(frame, layout), &graphs, |line, graph| {
+				graph.draw_row(line, row);
+			});
 		}
+	}
+}
+
+/// Draws each graph of a band into the line, left to right, with the gap between them.
+fn across(line: &mut Line, graphs: &[Option<Graph>], mut draw: impl FnMut(&mut Line, &Graph)) {
+	for (column, graph) in graphs.iter().flatten().enumerate() {
+		if column > 0 {
+			line.repeat(' ', HISTORY_GAP);
+		}
+		draw(line, graph);
 	}
 }
 
@@ -250,22 +250,16 @@ fn traffic_caption(
 	let in_unit = |bytes: f32| f64::from(bytes) / divisor;
 	let incoming = Rate(in_unit(throughput.incoming));
 	let outgoing = Rate(in_unit(throughput.outgoing));
-	line.style(colours.lower);
-	line.print(format_args!(" ↓"));
-	line.style(rate_style(
-		in_unit(earlier.incoming),
-		incoming,
-		colours.lower,
-	));
-	line.print(format_args!("{incoming}"));
-	line.style(colours.upper);
-	line.print(format_args!(" ↑"));
-	line.style(rate_style(
-		in_unit(earlier.outgoing),
-		outgoing,
-		colours.upper,
-	));
-	line.print(format_args!("{outgoing}"));
+	let parts = [
+		(" ↓", incoming, earlier.incoming, colours.lower),
+		(" ↑", outgoing, earlier.outgoing, colours.upper),
+	];
+	for (arrow, rate, before, colour) in parts {
+		line.style(colour);
+		line.text(arrow);
+		line.style(rate_style(in_unit(before), rate, colour));
+		line.print(format_args!("{rate}"));
+	}
 	line.style(DIM);
 	line.print(format_args!(" {unit}/s"));
 }
@@ -342,7 +336,7 @@ mod tests {
 	fn widest_traffic_caption_fits_the_narrowest_graph() {
 		let mut frame = Frame::default();
 		let mut line = frame.line(2 * MIN_GRAPH_WIDTH);
-		line.print(format_args!("Net"));
+		line.text("Net");
 
 		traffic_caption(
 			&mut line,

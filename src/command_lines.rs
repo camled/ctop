@@ -30,11 +30,15 @@ impl CommandLines {
 		}
 	}
 
-	/// Keeps the command lines up to date for the shown processes: forgets those of ended processes and reads those
-	/// of shown processes seen for the first time.
-	pub fn follow(&mut self, table: &ProcessTable, shown: impl Iterator<Item = ProcessKey>) {
+	/// Forgets the command lines of the processes the table no longer lists.
+	pub fn forget_unlisted(&mut self, table: &ProcessTable) {
+		self.known.forget_unlisted(table);
+	}
+
+	/// Reads the command lines of shown processes seen for the first time.
+	pub fn learn(&mut self, shown: impl Iterator<Item = ProcessKey>) {
 		let buffer = &mut self.buffer;
-		self.known.follow(table, shown, |key| {
+		self.known.learn(shown, |key| {
 			read_command_line(key.id, buffer)
 				.unwrap_or_default()
 				.into_boxed_str()

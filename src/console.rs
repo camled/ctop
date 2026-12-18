@@ -79,25 +79,6 @@ impl Console {
 		Ok(console)
 	}
 
-	/// Whether a terminal draws the console through a pseudoconsole, as Windows Terminal, also when Windows hands it a
-	/// program as the default terminal, and other modern terminals do. Unlike the classic console window, they take
-	/// characters the font lacks from other fonts.
-	pub fn is_pseudo_console(&self) -> bool {
-		// Windows Terminal says so in the environment of what it starts, which spares loading user32 for the window's
-		// class; programs Windows hands it as the default terminal do not get the variable.
-		if std::env::var_os("WT_SESSION").is_some() {
-			return true;
-		}
-		// SAFETY: plain query of the process's console window.
-		let window = unsafe { GetConsoleWindow() };
-		let mut class = [0; PSEUDO_CONSOLE_CLASS.len() + 1];
-		// SAFETY: the buffer is `class` with its length; a missing window gives a length of 0.
-		let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
-		PSEUDO_CONSOLE_CLASS
-			.encode_utf16()
-			.eq(class[..length.max(0) as usize].iter().copied())
-	}
-
 	/// Size of the visible window.
 	pub fn size(&self) -> io::Result<Size> {
 		let mut info = CONSOLE_SCREEN_BUFFER_INFO::default();
@@ -178,6 +159,25 @@ impl Drop for Console {
 	}
 }
 
+/// Whether a terminal draws the console through a pseudoconsole, as Windows Terminal, also when Windows hands it a
+/// program as the default terminal, and other modern terminals do. Unlike the classic console window, they take
+/// characters the font lacks from other fonts.
+pub fn is_pseudo_console() -> bool {
+	// Windows Terminal says so in the environment of what it starts, which spares loading user32 for the window's
+	// class; programs Windows hands it as the default terminal do not get the variable.
+	if std::env::var_os("WT_SESSION").is_some() {
+		return true;
+	}
+	// SAFETY: plain query of the process's console window.
+	let window = unsafe { GetConsoleWindow() };
+	let mut class = [0; PSEUDO_CONSOLE_CLASS.len() + 1];
+	// SAFETY: the buffer is `class` with its length; a missing window gives a length of 0.
+	let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+	PSEUDO_CONSOLE_CLASS
+		.encode_utf16()
+		.eq(class[..length.max(0) as usize].iter().copied())
+}
+
 /// # Safety
 /// The record must hold a key event.
 unsafe fn key_input(record: &INPUT_RECORD) -> Input {
@@ -205,12 +205,11 @@ fn std_handle(which: u32) -> io::Result<HANDLE> {
 fn mode(handle: HANDLE) -> io::Result<CONSOLE_MODE> {
 	let mut mode = 0;
 	// SAFETY: plain query of the console mode; fails when the handle is not a console, e.g. redirected.
-	if unsafe { GetConsoleMode(handle, &raw mut mode) } == 0 {
-		return Err(io::Error::other(format!(
-			"standard input and output must be a console: {}",
-			io::Error::last_os_error()
-		)));
-	}
+	win32::check(unsafe { GetConsoleMode(handle, &raw mut mode) }).map_err(|error| {
+		io::Error::other(format!(
+			"standard input and output must be a console: {error}"
+		))
+	})?;
 	Ok(mode)
 }
 

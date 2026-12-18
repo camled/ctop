@@ -10,6 +10,7 @@ use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE};
 
 use crate::traffic::Traffic;
+use crate::win32;
 
 /// Physical disk numbers tried; numbers have gaps after a disk is removed, so all of them are tried.
 const MAX_DISKS: u32 = 32;
@@ -99,7 +100,8 @@ fn counters(disk: &OwnedHandle) -> Option<Traffic> {
 			ptr::null_mut(),
 		)
 	};
-	(succeeded != 0).then_some(Traffic {
+	win32::check(succeeded).ok()?;
+	Some(Traffic {
 		incoming: performance.BytesRead as u64,
 		outgoing: performance.BytesWritten as u64,
 	})

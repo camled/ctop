@@ -7,6 +7,7 @@ use std::mem::offset_of;
 use windows_sys::Wdk::System::SystemInformation::SystemProcessInformation;
 
 use crate::nt::{self, UnicodeString};
+use crate::traffic::rate;
 
 /// The process list can grow between asking for its size and reading it, so the buffer gets this many bytes more.
 const SNAPSHOT_SLACK: usize = 16 * 1024;
@@ -192,6 +193,11 @@ impl ProcessTable {
 		self.processes.iter().map(|process| process.threads).sum()
 	}
 
+	/// The process at the index in `all`.
+	pub fn at(&self, index: u32) -> &Process {
+		&self.processes[index as usize]
+	}
+
 	/// Whether the process was there in the last sample.
 	pub fn is_running(&self, key: ProcessKey) -> bool {
 		self.latest(key).is_some()
@@ -215,7 +221,7 @@ impl ProcessTable {
 	/// Index of the process that started the process at `index`, when it still runs: one started later only took over
 	/// its id.
 	pub fn parent(&self, index: u32) -> Option<u32> {
-		let process = &self.processes[index as usize];
+		let process = self.at(index);
 		let found = self
 			.latest_usage
 			.binary_search_by_key(&process.parent_id, |usage| usage.key.id)
@@ -278,20 +284,16 @@ impl ProcessTable {
 	}
 
 	fn latest(&self, key: ProcessKey) -> Option<Usage> {
-		let index = self
-			.latest_usage
-			.binary_search_by_key(&key.id, |usage| usage.key.id)
-			.ok()?;
-		Some(self.latest_usage[index]).filter(|usage| usage.key == key)
+		usage_of(&self.latest_usage, key)
 	}
 }
 
-/// An amount used over a whole, 0 when the whole is empty.
-fn rate(used: f32, whole: f32) -> f32 {
-	if whole <= 0.0 {
-		return 0.0;
-	}
-	used / whole
+/// The usage of the process among usages sorted by process id.
+fn usage_of(usages: &[Usage], key: ProcessKey) -> Option<Usage> {
+	let index = usages
+		.binary_search_by_key(&key.id, |usage| usage.key.id)
+		.ok()?;
+	Some(usages[index]).filter(|usage| usage.key == key)
 }
 
 fn without_executable_extension(name: &[u16]) -> &[u16] {
