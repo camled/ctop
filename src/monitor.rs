@@ -18,7 +18,7 @@ use crate::history::{History, Stack};
 use crate::memory::Memory;
 use crate::network::NetworkAdapters;
 use crate::owners::Owners;
-use crate::power::PowerWatch;
+use crate::power::{PowerMode, PowerWatch};
 use crate::processes::{Process, ProcessKey, ProcessTable};
 use crate::shown::{Branch, Selection, ShownProcesses};
 use crate::traffic::{Throughput, ThroughputMeter};
@@ -240,9 +240,9 @@ impl Monitor {
 		self.network.throughput()
 	}
 
-	/// The effective power mode, as Windows settings name it, once the system has reported it.
-	pub fn power_mode(&self) -> Option<&'static str> {
-		self.power.mode_name()
+	/// The effective power mode, once the system has reported it.
+	pub fn power_mode(&self) -> Option<PowerMode> {
+		self.power.mode()
 	}
 
 	/// The battery's charge; `None` without a battery.

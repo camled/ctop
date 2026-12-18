@@ -73,6 +73,16 @@ pub const SELECTED: &str = "\x1b[48;2;62;68;81m";
 pub const STARTED: &str = concat!("\x1b[38;2;", rgb!(user_time), "m");
 /// The name of a process that ended since the sample before, listed once more.
 pub const ENDED: &str = concat!("\x1b[38;2;", rgb!(kernel_time), "m");
+/// Battery saver, which saves the most energy.
+pub const SAVING_POWER_MODE: &str = USER_TIME;
+/// Best power efficiency.
+pub const EFFICIENT_POWER_MODE: &str = concat!("\x1b[38;2;", rgb!(disk_read), "m");
+/// Best performance.
+pub const PERFORMANCE_POWER_MODE: &str = MEMORY_USED;
+/// The classic High performance plan, which keeps the processor at full clock even when idle.
+pub const FULL_SPEED_POWER_MODE: &str = KERNEL_TIME;
+/// Game mode and mixed reality, which a game or a headset turns on.
+pub const SPECIAL_POWER_MODE: &str = concat!("\x1b[38;2;", rgb!(network_received), "m");
 /// A value that shows higher than in the sample before.
 pub const RISING: &str = "\x1b[22;38;2;240;145;70m";
 /// A value that shows lower than in the sample before.

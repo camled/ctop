@@ -16,6 +16,49 @@ use windows_sys::Win32::System::Power::{
 /// Marks a mode the system has not reported yet.
 const MODE_UNKNOWN: EFFECTIVE_POWER_MODE = -1;
 
+/// The effective power mode: the power mode setting, as the plan, the battery, a game or a headset change it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PowerMode {
+	BatterySaver,
+	BestPowerEfficiency,
+	Balanced,
+	/// The classic High performance plan, which keeps the processor at full clock even when idle.
+	HighPerformance,
+	BestPerformance,
+	GameMode,
+	MixedReality,
+}
+
+impl PowerMode {
+	/// The mode the system reported; `None` for one not reported yet or unknown to this program.
+	#[expect(non_upper_case_globals, reason = "the modes keep their Win32 names")]
+	fn reported(mode: EFFECTIVE_POWER_MODE) -> Option<Self> {
+		Some(match mode {
+			EffectivePowerModeBatterySaver => Self::BatterySaver,
+			EffectivePowerModeBetterBattery => Self::BestPowerEfficiency,
+			EffectivePowerModeBalanced => Self::Balanced,
+			EffectivePowerModeHighPerformance => Self::HighPerformance,
+			EffectivePowerModeMaxPerformance => Self::BestPerformance,
+			EffectivePowerModeGameMode => Self::GameMode,
+			EffectivePowerModeMixedReality => Self::MixedReality,
+			_ => return None,
+		})
+	}
+
+	/// The mode's name, as Windows settings give it.
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::BatterySaver => "Battery saver",
+			Self::BestPowerEfficiency => "Best power efficiency",
+			Self::Balanced => "Balanced",
+			Self::HighPerformance => "High performance",
+			Self::BestPerformance => "Best performance",
+			Self::GameMode => "Game mode",
+			Self::MixedReality => "Mixed reality",
+		}
+	}
+}
+
 /// The power mode, kept up to date by system notifications.
 pub struct PowerWatch {
 	/// Written by the system's callback on its thread, read on the main one.
@@ -45,19 +88,9 @@ impl PowerWatch {
 		Ok(watch)
 	}
 
-	/// The effective power mode, as Windows settings name it, once the system has reported it.
-	#[expect(non_upper_case_globals, reason = "the modes keep their Win32 names")]
-	pub fn mode_name(&self) -> Option<&'static str> {
-		match self.mode.load(Ordering::Relaxed) {
-			EffectivePowerModeBatterySaver => Some("Battery saver"),
-			EffectivePowerModeBetterBattery => Some("Best power efficiency"),
-			EffectivePowerModeBalanced => Some("Balanced"),
-			EffectivePowerModeHighPerformance => Some("High performance"),
-			EffectivePowerModeMaxPerformance => Some("Best performance"),
-			EffectivePowerModeGameMode => Some("Game mode"),
-			EffectivePowerModeMixedReality => Some("Mixed reality"),
-			_ => None,
-		}
+	/// The effective power mode, once the system has reported it.
+	pub fn mode(&self) -> Option<PowerMode> {
+		PowerMode::reported(self.mode.load(Ordering::Relaxed))
 	}
 }
 

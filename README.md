@@ -8,10 +8,12 @@ A lightweight, htop-like system monitor for the Windows console, made to cost th
   each core on processors with performance and efficiency cores, and the average clock speed in GHz.
 - **Memory**: physical memory in use.
 - **Disk and network**: bytes read and written by the physical disks, received and sent by the physical network
-  adapters, and the free space of each fixed drive.
+  adapters.
 - **History**: graphs of the CPU, RAM, disk and network over time. When the console is too small for them, bars of the
   CPU and RAM load take their place.
-- **System**: the effective power mode, the uptime and, on computers with one, the battery.
+- **System**: the uptime, the free space of each fixed drive, the battery on computers with one, and the effective
+  power mode, green when it saves energy, warm when it favours performance and red under the classic High performance
+  plan.
 - **Processes**: PID, name, CPU share, memory, disk rate, threads, user and command line, as many as fit, as a list or
   as a tree of the processes under the ones that started them; all of them, only yours or only those of the system and
   other accounts, filtered by name if you like. The disk rate counts all I/O a process transfers, as Task Manager

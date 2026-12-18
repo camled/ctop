@@ -15,11 +15,15 @@ use crate::filter::Filter;
 use crate::layout::{Layout, Summary};
 use crate::monitor::Monitor;
 use crate::owners::Owner;
+use crate::power::PowerMode;
 use crate::screen::{Frame, Line, RESET};
 use crate::settings::{FILTER_KEY, OWNER_KEY, QUIT_KEY, SORT_KEYS, Settings, TREE_KEY};
 
 use self::graphs::Blocks;
-use self::style::{ACCENT, DIM, FIELD};
+use self::style::{
+	ACCENT, DIM, EFFICIENT_POWER_MODE, FIELD, FULL_SPEED_POWER_MODE, PERFORMANCE_POWER_MODE,
+	SAVING_POWER_MODE, SPECIAL_POWER_MODE,
+};
 use self::trend::{Change, WHOLE};
 use self::units::{byte_unit, gigabytes};
 
@@ -105,12 +109,32 @@ fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 	thread_count(line, monitor);
 	free_space(line, monitor);
 	battery(line, monitor);
+	power_mode(line, monitor);
+}
+
+/// The effective power mode in its colour, or a dash until the system reports it.
+fn power_mode(line: &mut Line, monitor: &Monitor) {
+	let mode = monitor.power_mode();
 	line.repeat(' ', GAP);
-	field(
+	styled_field(
 		line,
 		"Power mode",
-		format_args!("{}", monitor.power_mode().unwrap_or("—")),
+		mode.map_or(RESET, power_mode_style),
+		format_args!("{}", mode.map_or("—", PowerMode::name)),
 	);
+}
+
+/// The colour of a power mode: green for saving energy, plain for balanced, warm for performance, red for the plan
+/// that never slows the processor, purple for the modes a game or a headset turns on.
+fn power_mode_style(mode: PowerMode) -> &'static str {
+	match mode {
+		PowerMode::BatterySaver => SAVING_POWER_MODE,
+		PowerMode::BestPowerEfficiency => EFFICIENT_POWER_MODE,
+		PowerMode::Balanced => RESET,
+		PowerMode::BestPerformance => PERFORMANCE_POWER_MODE,
+		PowerMode::HighPerformance => FULL_SPEED_POWER_MODE,
+		PowerMode::GameMode | PowerMode::MixedReality => SPECIAL_POWER_MODE,
+	}
 }
 
 /// The processes of the owner, or all, with how many of them are shown when the filter leaves some out.
