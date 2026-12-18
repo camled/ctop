@@ -4,6 +4,7 @@ mod bars;
 mod graphs;
 mod process_list;
 mod style;
+mod trend;
 mod units;
 
 use std::fmt::{self, Arguments, Display};
@@ -19,6 +20,8 @@ use crate::settings::{FILTER_KEY, OWNER_KEY, QUIT_KEY, SORT_KEYS, Settings, TREE
 
 use self::graphs::Blocks;
 use self::style::{ACCENT, DIM, FIELD};
+use self::trend::{Change, WHOLE};
+use self::units::gigabytes;
 
 /// Cells between the entries of the key help and of the system line.
 const GAP: usize = 2;
@@ -46,12 +49,12 @@ impl View {
 				space_before_cores,
 				space_before_memory,
 			} => {
-				bars::cpu_total(line(frame, layout), monitor.cpu().total());
+				bars::cpu_total(line(frame, layout), monitor);
 				core_grid(frame, layout, space_before_cores, monitor);
 				if space_before_memory {
 					frame.line(0);
 				}
-				bars::memory(frame, layout, monitor.memory());
+				bars::memory(frame, layout, monitor);
 			}
 			Summary::History { grid, space_before } => {
 				core_grid(frame, layout, false, monitor);
@@ -103,24 +106,31 @@ fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 		Some(owner) => line.print(format_args!("{} processes", owner_name(Some(owner)))),
 	}
 	line.style(RESET);
+	let earlier = monitor.earlier();
 	let (shown, count) = (monitor.shown_count(), processes.count());
 	if shown < count {
-		line.print(format_args!(" {shown} / {count}"));
-	} else {
-		line.print(format_args!(" {count}"));
+		line.print(format_args!(" {shown} /"));
 	}
+	line.style(counted(earlier.processes as f64, count as f64));
+	line.print(format_args!(" {count}"));
 	line.repeat(' ', GAP);
-	field(
+	let threads = processes.thread_count();
+	styled_field(
 		line,
 		"Threads",
-		format_args!("{}", processes.thread_count()),
+		counted(earlier.threads.into(), threads.into()),
+		format_args!("{threads}"),
 	);
 	if let Some(battery) = monitor.battery() {
+		let before = earlier
+			.battery
+			.map_or(battery.percent, |earlier| earlier.percent);
 		let charging = if battery.charging { " charging" } else { "" };
 		line.repeat(' ', GAP);
-		field(
+		styled_field(
 			line,
 			"Battery",
+			counted(before.into(), battery.percent.into()),
 			format_args!("{}%{charging}", battery.percent),
 		);
 	}
@@ -159,10 +169,41 @@ impl Display for Uptime {
 
 /// A dim label and its value, after a space.
 fn field(line: &mut Line, label: &str, value: Arguments) {
+	styled_field(line, label, RESET, value);
+}
+
+/// A dim label and its value after a space, in the given style.
+fn styled_field(line: &mut Line, label: &str, style: &'static str, value: Arguments) {
 	line.style(DIM);
 	line.print(format_args!("{label}"));
-	line.style(RESET);
+	line.style(style);
 	line.print(format_args!(" {value}"));
+}
+
+/// The style of a whole number by how it changed since the sample before.
+fn counted(before: f64, now: f64) -> &'static str {
+	Change::between(before, now).style(WHOLE, RESET)
+}
+
+/// Busy share of all processors.
+fn cpu_busy(monitor: &Monitor) -> Change {
+	Change::between(monitor.earlier().cpu, monitor.cpu().total().busy())
+}
+
+/// Share of physical memory in use.
+fn memory_share(monitor: &Monitor) -> Change {
+	Change::between(
+		monitor.earlier().memory.used_share(),
+		monitor.memory().used_share(),
+	)
+}
+
+/// Physical memory in use, in gigabytes.
+fn memory_used(monitor: &Monitor) -> Change {
+	Change::between(
+		gigabytes(monitor.earlier().memory.used),
+		gigabytes(monitor.memory().used),
+	)
 }
 
 /// The keys with what they do, the filter and the sampling interval; only the filter and the keys that end its typing

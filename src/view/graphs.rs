@@ -10,9 +10,10 @@ use crate::monitor::Monitor;
 use crate::screen::{Frame, Line, RESET};
 use crate::traffic::Throughput;
 
-use super::line;
 use super::style::{ACCENT, DIM, TRACK, rgb};
+use super::trend::{Change, ONE_DECIMAL, TWO_DECIMALS, WHOLE_PERCENT};
 use super::units::{MEGABYTE, Rate, byte_unit, gigabytes};
+use super::{cpu_busy, line, memory_share, memory_used};
 
 /// A traffic graph never gets a scale below this, in bytes per second, so a trickle stays near the bottom.
 const MIN_TRAFFIC_SCALE: f32 = MEGABYTE as f32;
@@ -106,31 +107,39 @@ impl Chart {
 	/// The graph's name and what it shows now.
 	fn caption(self, line: &mut Line, monitor: &Monitor) {
 		line.style(ACCENT);
+		let earlier = monitor.earlier();
 		match self {
 			Self::Cpu => {
 				line.print(format_args!("CPU"));
-				share(line, monitor.cpu().total().busy());
+				share(line, cpu_busy(monitor));
 				if let Some(megahertz) = monitor.megahertz() {
-					line.print(format_args!(" {:.2} GHz", megahertz / 1000.0));
+					let gigahertz = |megahertz: f32| f64::from(megahertz) / 1000.0;
+					let gigahertz = Change::between(
+						gigahertz(earlier.megahertz.unwrap_or(megahertz)),
+						gigahertz(megahertz),
+					);
+					line.style(gigahertz.style(TWO_DECIMALS, DIM));
+					line.print(format_args!(" {:.2}", gigahertz.now));
+					line.style(DIM);
+					line.print(format_args!(" GHz"));
 				}
 			}
 			Self::Memory => {
-				let memory = monitor.memory();
 				line.print(format_args!("RAM"));
-				share(line, memory.used_share());
-				line.print(format_args!(
-					" {:.1}/{:.1} GB",
-					gigabytes(memory.used),
-					gigabytes(memory.total)
-				));
+				share(line, memory_share(monitor));
+				let used = memory_used(monitor);
+				line.style(used.style(ONE_DECIMAL, DIM));
+				line.print(format_args!(" {:.1}", used.now));
+				line.style(DIM);
+				line.print(format_args!("/{:.1} GB", gigabytes(monitor.memory().total)));
 			}
 			Self::Disk => {
 				line.print(format_args!("Disk"));
-				traffic_caption(line, monitor.disk(), &DISK_GRAPH);
+				traffic_caption(line, monitor.disk(), earlier.disk, &DISK_GRAPH);
 			}
 			Self::Network => {
 				line.print(format_args!("Net"));
-				traffic_caption(line, monitor.network(), &NETWORK_GRAPH);
+				traffic_caption(line, monitor.network(), earlier.network, &NETWORK_GRAPH);
 			}
 		}
 	}
@@ -222,28 +231,48 @@ pub(super) fn history(
 	}
 }
 
-/// A share in percent, leaving the line dim for the details after it.
-fn share(line: &mut Line, share: f32) {
-	line.style(RESET);
-	line.print(format_args!(" {:.0}%", share * 100.0));
+/// A share in percent, in the colour of its change, leaving the line dim for the details after it.
+fn share(line: &mut Line, share: Change) {
+	line.style(share.style(WHOLE_PERCENT, RESET));
+	line.print(format_args!(" {:.0}%", share.now * 100.0));
 	line.style(DIM);
 }
 
-/// Traffic in and out, each in the colour of its part of the graph, with arrows: in down, out up.
-fn traffic_caption(line: &mut Line, throughput: Throughput, colours: &GraphColours) {
+/// Traffic in and out after arrows, in down, out up, in the colours of their parts of the graph; a rate that changed
+/// takes the colour of its change, but its arrow keeps the colour of its part.
+fn traffic_caption(
+	line: &mut Line,
+	throughput: Throughput,
+	earlier: Throughput,
+	colours: &GraphColours,
+) {
 	let (divisor, unit) = byte_unit(f64::from(throughput.incoming.max(throughput.outgoing)));
+	let in_unit = |bytes: f32| f64::from(bytes) / divisor;
+	let incoming = Rate(in_unit(throughput.incoming));
+	let outgoing = Rate(in_unit(throughput.outgoing));
 	line.style(colours.lower);
-	line.print(format_args!(
-		" ↓{}",
-		Rate(f64::from(throughput.incoming) / divisor)
+	line.print(format_args!(" ↓"));
+	line.style(rate_style(
+		in_unit(earlier.incoming),
+		incoming,
+		colours.lower,
 	));
+	line.print(format_args!("{incoming}"));
 	line.style(colours.upper);
-	line.print(format_args!(
-		" ↑{}",
-		Rate(f64::from(throughput.outgoing) / divisor)
+	line.print(format_args!(" ↑"));
+	line.style(rate_style(
+		in_unit(earlier.outgoing),
+		outgoing,
+		colours.upper,
 	));
+	line.print(format_args!("{outgoing}"));
 	line.style(DIM);
 	line.print(format_args!(" {unit}/s"));
+}
+
+/// The style of a rate by how what shows of it changed since `before`, in the same unit.
+fn rate_style(before: f64, rate: Rate, steady: &'static str) -> &'static str {
+	Change::between(before, rate.0).style(rate.step(), steady)
 }
 
 /// A history graph `width` cells wide, the newest sample at the right, with the levels of its samples worked out once
@@ -321,6 +350,7 @@ mod tests {
 				incoming: 1023.9 * MEGABYTE as f32,
 				outgoing: 1023.9 * MEGABYTE as f32,
 			},
+			Throughput::default(),
 			&NETWORK_GRAPH,
 		);
 
