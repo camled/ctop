@@ -90,7 +90,8 @@ impl SortKey {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct ProcessKey {
 	pub id: u32,
-	created: i64,
+	/// When the process was created, in 100-nanosecond intervals since 1601, as `GetProcessTimes` gives it.
+	pub created: i64,
 }
 
 /// What a process used in a sample.
@@ -428,12 +429,7 @@ mod tests {
 		assert!(ended_parent.ended);
 		let child = &table.all()[child as usize];
 		if !child.ended {
-			let id = child.key.id.to_string();
-			Command::new("taskkill")
-				.args(["/f", "/pid", &id])
-				.stdout(Stdio::null())
-				.status()
-				.unwrap();
+			crate::process_control::end(child.key).unwrap();
 		}
 	}
 

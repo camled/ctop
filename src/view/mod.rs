@@ -10,7 +10,7 @@ mod units;
 use std::fmt::{self, Arguments, Display};
 use std::time::Duration;
 
-use crate::controls::Controls;
+use crate::controls::{Controls, END_KEY, HIGHER_KEY, LOWER_KEY, Notice, YES_KEY};
 use crate::filter::Filter;
 use crate::layout::{Layout, Summary};
 use crate::monitor::Monitor;
@@ -79,7 +79,7 @@ impl View {
 			while frame.len() + 1 < layout.height {
 				frame.line(0);
 			}
-			key_help(line(frame, layout), settings);
+			key_help(line(frame, layout), controls);
 		}
 	}
 }
@@ -240,9 +240,23 @@ fn memory_used(monitor: &Monitor) -> Change {
 	)
 }
 
-/// The keys with what they do, the filter and the sampling interval; only the filter and the keys that end its typing
-/// while it is typed.
-fn key_help(mut line: Line, settings: &Settings) {
+/// The keys with what they do, the filter and the sampling interval, with the keys for the selected process when there
+/// is one; only the filter and the keys that end its typing while it is typed; and a notice, when there is one, instead.
+fn key_help(mut line: Line, controls: &Controls) {
+	let settings = &controls.settings;
+	match &controls.notice {
+		None => {}
+		Some(Notice::EndAsked { process, name }) => {
+			line.print(format_args!("End {name} ({})?", process.id));
+			next_key(&mut line, YES_KEY, "Yes");
+			next_key(&mut line, "Any key", "No");
+			return;
+		}
+		Some(Notice::Told(text)) => {
+			line.text(text);
+			return;
+		}
+	}
 	if settings.filter.is_editing() {
 		filter(&mut line, &settings.filter);
 		next_key(&mut line, "Enter", "Keep");
@@ -259,6 +273,14 @@ fn key_help(mut line: Line, settings: &Settings) {
 	filter(&mut line, &settings.filter);
 	next_key(&mut line, "+/-", "Refresh");
 	line.print(format_args!(" {:.1} s", settings.interval().as_secs_f32()));
+	if controls.cursor.selected().is_some() {
+		next_key(&mut line, END_KEY, "End");
+		next_key(
+			&mut line,
+			format_args!("{LOWER_KEY}/{HIGHER_KEY}"),
+			"Priority",
+		);
+	}
 }
 
 /// The time the graphs span, when they are shown.

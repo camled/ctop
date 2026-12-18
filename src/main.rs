@@ -21,6 +21,7 @@ mod nt;
 mod owners;
 mod per_process;
 mod power;
+mod process_control;
 mod processes;
 mod screen;
 mod settings;

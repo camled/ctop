@@ -37,6 +37,8 @@ the PID, the disk and the memory.
 | `/`           | Filter processes by name: type part of it, `Enter` keeps the filter, `Esc` clears it |
 | `+` / `-`     | Sample more or less often: 0.5, 1, 1.5 (the default), 2, 3, 5 or 10 s |
 | `↑` `↓` `PgUp` `PgDn` `Home` `End` | Select a process and scroll the list; the selection follows the process as the list changes order |
+| `k`           | End the selected process, after you confirm with `y` |
+| `[` / `]`     | Lower or raise the priority of the selected process, from Low up to High |
 | `q`, `Esc`, `Ctrl+C` | Quit (`Esc` clears the filter first, then the selection, if there is one) |
 
 ## Footprint
@@ -44,7 +46,7 @@ the PID, the disk and the memory.
 ctop runs at below-normal priority with EcoQoS, so Windows may run it on efficiency cores at a low clock. It samples
 with a few system calls, redraws only the lines that changed, writes each frame to the console at once and sleeps
 between samples. On a 24-thread machine, sampling every 1.5 s, it took about 0.01% of the CPU, under 2 MB of private
-memory and one thread; the executable is about 230 KB and needs nothing but Windows itself.
+memory and one thread; the executable is about 240 KB and needs nothing but Windows itself.
 
 ## Requirements
 
