@@ -5,8 +5,10 @@ mod battery;
 mod clock;
 mod command_lines;
 mod console;
+mod controls;
 mod core_kinds;
 mod cpu;
+mod cursor;
 mod disks;
 mod filter;
 mod free_space;
@@ -29,7 +31,7 @@ mod win32;
 
 use std::io;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::System::Threading::{
 	BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
@@ -38,10 +40,10 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use crate::console::{Console, Input};
+use crate::controls::Controls;
 use crate::layout::Layout;
 use crate::monitor::Monitor;
 use crate::screen::{Frame, Screen};
-use crate::settings::Settings;
 use crate::view::View;
 
 fn main() -> ExitCode {
@@ -59,26 +61,30 @@ fn run() -> io::Result<()> {
 	let mut console = Console::open()?;
 	let mut monitor = Monitor::start()?;
 	let mut display = Display::for_terminal();
-	let mut settings = Settings::default();
+	let mut controls = Controls::default();
 	let mut next_sample = Instant::now();
 	loop {
 		let now = Instant::now();
 		if now >= next_sample {
 			monitor.sample()?;
-			next_sample = now + settings.interval();
-			display.show(&mut console, &mut monitor, &settings)?;
+			next_sample = now + controls.settings.interval();
+			display.show(&mut console, &mut monitor, &mut controls)?;
 			continue;
 		}
-		match console.wait_for_input(next_sample - now)? {
-			Some(Input::Character(key)) => {
-				let Some(changed) = settings.after_key(key) else {
-					return Ok(());
-				};
-				settings = changed;
-				display.show(&mut console, &mut monitor, &settings)?;
+		// Everything the user did since is taken before the next frame, so a held or pasted key costs one frame, not one
+		// for each character.
+		let mut input = console.wait_for_input(next_sample - now)?;
+		let mut changed = false;
+		while let Some(event) = input {
+			changed |= !matches!(event, Input::Ignored);
+			controls.act_on(event, &monitor);
+			if controls.quits() {
+				return Ok(());
 			}
-			Some(Input::Resized) => display.show(&mut console, &mut monitor, &settings)?,
-			Some(Input::Ignored) | None => {}
+			input = console.wait_for_input(Duration::ZERO)?;
+		}
+		if changed {
+			display.show(&mut console, &mut monitor, &mut controls)?;
 		}
 	}
 }
@@ -99,17 +105,20 @@ impl Display {
 		}
 	}
 
-	/// Lays out a frame for the console's size, puts the processes it shows in order and shows the frame.
+	/// Lays out a frame for the console's size, puts the processes it shows in order, keeps the cursor on the selected
+	/// one and shows the frame.
 	fn show(
 		&mut self,
 		console: &mut Console,
 		monitor: &mut Monitor,
-		settings: &Settings,
+		controls: &mut Controls,
 	) -> io::Result<()> {
 		let size = console.size()?;
 		let layout = Layout::new(size, monitor.cpu().cores().len());
-		monitor.arrange_processes(settings.selection());
-		let rows = 0..layout.process_rows;
+		monitor.arrange_processes(controls.settings.selection());
+		controls.cursor.follow(monitor, layout.process_rows);
+		let top = controls.cursor.top();
+		let rows = top..top + layout.process_rows;
 		let columns = layout.process_columns;
 		if columns.user {
 			monitor.learn_shown_owners(rows.clone());
@@ -117,7 +126,7 @@ impl Display {
 		if columns.command_line_width > 0 {
 			monitor.learn_command_lines(rows);
 		}
-		self.view.draw(&mut self.frame, &layout, monitor, settings);
+		self.view.draw(&mut self.frame, &layout, monitor, controls);
 		self.screen.show(&mut self.frame, size, console)
 	}
 }

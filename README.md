@@ -36,7 +36,8 @@ the PID, the disk and the memory.
 | `u`           | Show all processes, only yours (elevated ones too), or only those of the system and other accounts |
 | `/`           | Filter processes by name: type part of it, `Enter` keeps the filter, `Esc` clears it |
 | `+` / `-`     | Sample more or less often: 0.5, 1, 1.5 (the default), 2, 3, 5 or 10 s |
-| `q`, `Esc`, `Ctrl+C` | Quit (`Esc` clears the filter first, if there is one) |
+| `↑` `↓` `PgUp` `PgDn` `Home` `End` | Select a process and scroll the list; the selection follows the process as the list changes order |
+| `q`, `Esc`, `Ctrl+C` | Quit (`Esc` clears the filter first, then the selection, if there is one) |
 
 ## Footprint
 

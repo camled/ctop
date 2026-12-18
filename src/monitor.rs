@@ -19,7 +19,7 @@ use crate::memory::Memory;
 use crate::network::NetworkAdapters;
 use crate::owners::Owners;
 use crate::power::PowerWatch;
-use crate::processes::{Process, ProcessTable};
+use crate::processes::{Process, ProcessKey, ProcessTable};
 use crate::shown::{Branch, Selection, ShownProcesses};
 use crate::traffic::{Throughput, ThroughputMeter};
 use crate::win32;
@@ -173,6 +173,16 @@ impl Monitor {
 	/// The processes shown in the range of rows, as far as there are any, with their places in the tree.
 	pub fn shown_processes(&self, rows: Range<usize>) -> impl Iterator<Item = (&Process, Branch)> {
 		self.shown.window(&self.processes, rows)
+	}
+
+	/// The process shown in the row; `None` past the last.
+	pub fn shown_key(&self, position: usize) -> Option<ProcessKey> {
+		self.shown.key_at(&self.processes, position)
+	}
+
+	/// The row the process is shown in; `None` when it is not shown.
+	pub fn shown_position(&self, key: ProcessKey) -> Option<usize> {
+		self.shown.position_of(&self.processes, key)
 	}
 
 	/// Number of processes shown, of all in the list or the tree, not only of those that fit.

@@ -149,6 +149,19 @@ impl ShownProcesses {
 	) -> impl Iterator<Item = ProcessKey> + 'a {
 		self.window(table, rows).map(|(process, _)| process.key)
 	}
+
+	/// The process shown in the row; `None` past the last.
+	pub fn key_at(&self, table: &ProcessTable, position: usize) -> Option<ProcessKey> {
+		let row = self.rows.get(position)?;
+		Some(table.at(row.index).key)
+	}
+
+	/// The row the process is shown in; `None` when it is not shown.
+	pub fn position_of(&self, table: &ProcessTable, key: ProcessKey) -> Option<usize> {
+		self.rows
+			.iter()
+			.position(|row| table.at(row.index).key == key)
+	}
 }
 
 /// What decides whether a process is shown.

@@ -67,6 +67,8 @@ pub const MEMORY_USED: &str = concat!("\x1b[38;2;", rgb!(memory_used), "m");
 pub const EFFICIENCY_USER_TIME: &str = "\x1b[38;2;75;131;94m";
 /// Processor time running the kernel on an efficiency core.
 pub const EFFICIENCY_KERNEL_TIME: &str = "\x1b[38;2;146;70;76m";
+/// The background of the selected process.
+pub const SELECTED: &str = "\x1b[48;2;62;68;81m";
 /// The name of a process that started since the sample before.
 pub const STARTED: &str = concat!("\x1b[38;2;", rgb!(user_time), "m");
 /// The name of a process that ended since the sample before, listed once more.

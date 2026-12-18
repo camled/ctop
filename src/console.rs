@@ -13,6 +13,9 @@ use windows_sys::Win32::System::Console::{
 	WINDOW_BUFFER_SIZE_EVENT, WriteConsoleW,
 };
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+	VIRTUAL_KEY, VK_DOWN, VK_END, VK_HOME, VK_NEXT, VK_PRIOR, VK_UP,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
 
 use crate::win32;
@@ -37,10 +40,23 @@ pub const BACKSPACE: char = '\u{8}';
 pub const ENTER: char = '\r';
 pub const ESCAPE: char = '\u{1b}';
 
+/// A key that moves the cursor on the process list.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Move {
+	Up,
+	Down,
+	PageUp,
+	PageDown,
+	Home,
+	End,
+}
+
 /// What the user did while the program waited.
 pub enum Input {
 	/// A key that types a character, as the constants above for keys that type none.
 	Character(char),
+	/// A key that moves the cursor on the process list.
+	Move(Move),
 	Resized,
 	Ignored,
 }
@@ -188,9 +204,23 @@ unsafe fn key_input(record: &INPUT_RECORD) -> Input {
 	}
 	// SAFETY: a key event of `ReadConsoleInputW` carries a UTF-16 unit.
 	let unit = unsafe { key.uChar.UnicodeChar };
-	char::from_u32(u32::from(unit))
-		.filter(|&character| character != '\0')
-		.map_or(Input::Ignored, Input::Character)
+	match char::from_u32(u32::from(unit)).filter(|&character| character != '\0') {
+		Some(character) => Input::Character(character),
+		None => cursor_move(key.wVirtualKeyCode).map_or(Input::Ignored, Input::Move),
+	}
+}
+
+/// The cursor move of a key that types no character.
+fn cursor_move(key: VIRTUAL_KEY) -> Option<Move> {
+	Some(match key {
+		VK_UP => Move::Up,
+		VK_DOWN => Move::Down,
+		VK_PRIOR => Move::PageUp,
+		VK_NEXT => Move::PageDown,
+		VK_HOME => Move::Home,
+		VK_END => Move::End,
+		_ => return None,
+	})
 }
 
 fn std_handle(which: u32) -> io::Result<HANDLE> {

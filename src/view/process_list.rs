@@ -2,6 +2,7 @@
 
 use std::fmt::Arguments;
 
+use crate::controls::Controls;
 use crate::layout::{
 	COMMAND_LINE_GAP, CPU_WIDTH, DISK_WIDTH, Layout, MEMORY_WIDTH, NAME_GAP, PID_WIDTH,
 	ProcessColumns, THREADS_WIDTH, USER_GAP, USER_NAME_WIDTH,
@@ -12,7 +13,7 @@ use crate::screen::{Frame, Line, RESET};
 use crate::shown::Branch;
 
 use super::line;
-use super::style::{DIM, ENDED, HEADER, SORTED_HEADER, STARTED};
+use super::style::{DIM, ENDED, HEADER, SELECTED, SORTED_HEADER, STARTED};
 use super::trend::{Change, ONE_DECIMAL, decimal_step};
 use super::units::{GIGABYTE, MEGABYTE, byte_unit};
 
@@ -27,22 +28,34 @@ const MEMORY_UNIT_WIDTH: usize = 3;
 /// Width of the unit after the disk rate, as ` MB/s`.
 const DISK_UNIT_WIDTH: usize = 5;
 
-/// The header and the rows the layout has room for, under an empty line when there is room for it too.
-pub(super) fn draw(frame: &mut Frame, layout: &Layout, monitor: &Monitor, sort: SortKey) {
+/// The header and the rows in view, as many as the layout has room for, the selected one on its own background, under
+/// an empty line when there is room for it too.
+pub(super) fn draw(frame: &mut Frame, layout: &Layout, monitor: &Monitor, controls: &Controls) {
 	if layout.process_rows == 0 {
 		return;
 	}
 	if layout.spacing.before_processes {
 		frame.line(0);
 	}
-	header(line(frame, layout), layout.process_columns, sort);
-	for shown in monitor.shown_processes(0..layout.process_rows) {
-		row(
-			&mut line(frame, layout),
-			layout.process_columns,
-			monitor,
-			shown,
-		);
+	header(
+		line(frame, layout),
+		layout.process_columns,
+		controls.settings.sort,
+	);
+	let top = controls.cursor.top();
+	let selected_row = controls.cursor.selected_row();
+	let shown = monitor.shown_processes(top..top + layout.process_rows);
+	for (index, shown) in shown.enumerate() {
+		let mut line = line(frame, layout);
+		let selected = selected_row == Some(index);
+		if selected {
+			line.underlay(SELECTED);
+		}
+		row(&mut line, layout.process_columns, monitor, shown);
+		if selected {
+			// The background runs on to the end of the line, past the columns.
+			line.repeat(' ', line.room());
+		}
 	}
 }
 

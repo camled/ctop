@@ -36,6 +36,7 @@ impl Frame {
 			text,
 			room: width,
 			style: RESET,
+			background: "",
 		}
 	}
 
@@ -55,6 +56,8 @@ pub struct Line<'a> {
 	room: usize,
 	/// The style in effect, so setting it again adds nothing.
 	style: &'static str,
+	/// A background set after every style, so it lasts across styles that reset it.
+	background: &'static str,
 }
 
 impl Line<'_> {
@@ -63,8 +66,15 @@ impl Line<'_> {
 	pub fn style(&mut self, sequence: &'static str) {
 		if sequence != self.style {
 			self.text.push_str(sequence);
+			self.text.push_str(self.background);
 			self.style = sequence;
 		}
+	}
+
+	/// Sets a background, as a VT sequence, under the rest of the line, whatever styles follow.
+	pub fn underlay(&mut self, background: &'static str) {
+		self.background = background;
+		self.text.push_str(background);
 	}
 
 	/// Appends text, as far as there is room.

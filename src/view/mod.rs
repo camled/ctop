@@ -10,6 +10,7 @@ mod units;
 use std::fmt::{self, Arguments, Display};
 use std::time::Duration;
 
+use crate::controls::Controls;
 use crate::filter::Filter;
 use crate::layout::{Layout, Summary};
 use crate::monitor::Monitor;
@@ -41,7 +42,8 @@ impl View {
 	}
 
 	/// Draws the readings into an empty frame, following the layout.
-	pub fn draw(&self, frame: &mut Frame, layout: &Layout, monitor: &Monitor, settings: &Settings) {
+	pub fn draw(&self, frame: &mut Frame, layout: &Layout, monitor: &Monitor, controls: &Controls) {
+		let settings = &controls.settings;
 		frame.clear();
 		match layout.summary {
 			Summary::Bars {
@@ -72,7 +74,7 @@ impl View {
 		let mut system_line = line(frame, layout);
 		system(&mut system_line, monitor, settings.owner);
 		history_span(&mut system_line, layout, settings);
-		process_list::draw(frame, layout, monitor, settings.sort);
+		process_list::draw(frame, layout, monitor, controls);
 		if layout.key_help {
 			while frame.len() + 1 < layout.height {
 				frame.line(0);
