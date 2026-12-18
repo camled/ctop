@@ -19,7 +19,7 @@ impl<T> PerProcess<T> {
 	/// Forgets the processes the table no longer lists; the table changes only with a sample, so once per sample is
 	/// enough.
 	pub fn forget_unlisted(&mut self, table: &ProcessTable) {
-		self.known.retain(|&key, _| table.is_running(key));
+		self.known.retain(|&key, _| table.find(key).is_some());
 	}
 
 	/// Learns about the given processes that are new.

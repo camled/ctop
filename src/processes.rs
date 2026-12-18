@@ -2,7 +2,8 @@
 
 use std::cmp::Ordering;
 use std::io;
-use std::mem::offset_of;
+use std::mem::{self, offset_of};
+use std::ops::Range;
 
 use windows_sys::Wdk::System::SystemInformation::SystemProcessInformation;
 
@@ -112,10 +113,12 @@ pub struct Process {
 	/// sample.
 	pub earlier: Option<Used>,
 	pub threads: u32,
+	/// Whether the process ended since the sample before, which lists it once more with what it used then.
+	pub ended: bool,
 	/// Id of the process that started it, which may have ended and given its id to another process since.
 	parent_id: u32,
-	/// Byte offset of the image name in the snapshot and its length in UTF-16 units.
-	name: (usize, usize),
+	/// Where the image name is in the names of the sample, in UTF-16 units.
+	name: Range<usize>,
 }
 
 /// What a process used up to a sample.
@@ -134,9 +137,17 @@ struct Usage {
 pub struct ProcessTable {
 	/// Words, not bytes, because the entries the kernel writes need 8-byte alignment.
 	snapshot: Vec<u64>,
+	/// The processes of the last sample, the running ones first, then those that ended since the sample before.
 	processes: Vec<Process>,
+	/// How many of `processes` run.
+	running: usize,
 	/// The processes of the sample before, which `latest_usage` indexes until the new sample is complete.
 	earlier_processes: Vec<Process>,
+	/// Image names of the processes, without the `.exe` every program has, copied out of the snapshot, so the names
+	/// of processes that ended outlive the snapshot they came in.
+	names: Vec<u16>,
+	/// The names of the sample before, which `earlier_processes` point into.
+	earlier_names: Vec<u16>,
 	/// Usage in the last sample, sorted by process id.
 	latest_usage: Vec<Usage>,
 	/// Usage being collected in a sample, to replace `latest_usage` when it is complete.
@@ -152,8 +163,10 @@ impl ProcessTable {
 			&mut self.snapshot,
 			SNAPSHOT_SLACK,
 		)?;
-		std::mem::swap(&mut self.processes, &mut self.earlier_processes);
+		mem::swap(&mut self.processes, &mut self.earlier_processes);
+		mem::swap(&mut self.names, &mut self.earlier_names);
 		self.processes.clear();
+		self.names.clear();
 		self.new_usage.clear();
 		let base = self.snapshot.as_ptr().cast::<u8>();
 		let mut offset = 0;
@@ -174,23 +187,28 @@ impl ProcessTable {
 			process.used.cpu = rate(process.used.cpu, whole);
 		}
 		self.new_usage.sort_unstable_by_key(|usage| usage.key.id);
-		std::mem::swap(&mut self.latest_usage, &mut self.new_usage);
+		self.running = self.processes.len();
+		self.add_ended();
+		mem::swap(&mut self.latest_usage, &mut self.new_usage);
 		Ok(())
 	}
 
-	/// Number of processes in the last sample.
+	/// Number of processes running in the last sample.
 	pub fn count(&self) -> usize {
-		self.processes.len()
+		self.running
 	}
 
-	/// The processes of the last sample, in no particular order.
+	/// The processes of the last sample, in no particular order, with those that ended since the sample before.
 	pub fn all(&self) -> &[Process] {
 		&self.processes
 	}
 
-	/// Threads of all processes of the last sample.
+	/// Threads of all processes running in the last sample.
 	pub fn thread_count(&self) -> u32 {
-		self.processes.iter().map(|process| process.threads).sum()
+		self.processes[..self.running]
+			.iter()
+			.map(|process| process.threads)
+			.sum()
 	}
 
 	/// The process at the index in `all`.
@@ -198,36 +216,46 @@ impl ProcessTable {
 		&self.processes[index as usize]
 	}
 
-	/// Whether the process was there in the last sample.
-	pub fn is_running(&self, key: ProcessKey) -> bool {
-		self.latest(key).is_some()
+	/// The process, when the last sample lists it: running, or ended since the sample before.
+	pub fn find(&self, key: ProcessKey) -> Option<&Process> {
+		match self.latest(key) {
+			Some(usage) if usage.index != NONE => Some(self.at(usage.index)),
+			Some(_) => None,
+			None => self.processes[self.running..]
+				.iter()
+				.find(|process| process.key == key),
+		}
 	}
 
 	/// Image name of a process of the last sample, without the `.exe` every program has.
 	pub fn name(&self, process: &Process) -> impl Iterator<Item = char> + Clone {
-		let (start, length) = process.name;
-		// SAFETY: the offset and length point at 2-byte aligned UTF-16 text inside the snapshot, which stays unchanged
-		// until the next sample replaces `processes` too.
-		let units = unsafe {
-			std::slice::from_raw_parts(
-				self.snapshot.as_ptr().cast::<u8>().add(start).cast::<u16>(),
-				length,
-			)
-		};
-		char::decode_utf16(without_executable_extension(units).iter().copied())
+		char::decode_utf16(self.names[process.name.clone()].iter().copied())
 			.map(|unit| unit.unwrap_or(char::REPLACEMENT_CHARACTER))
 	}
 
-	/// Index of the process that started the process at `index`, when it still runs: one started later only took over
-	/// its id.
+	/// Index of the process that started the process at `index`, when it is listed, running or ended since the sample
+	/// before: one started later only took over its id.
 	pub fn parent(&self, index: u32) -> Option<u32> {
 		let process = self.at(index);
+		self.running_parent(process)
+			.or_else(|| self.ended_parent(process))
+	}
+
+	fn running_parent(&self, process: &Process) -> Option<u32> {
 		let found = self
 			.latest_usage
 			.binary_search_by_key(&process.parent_id, |usage| usage.key.id)
 			.ok()?;
 		let parent = self.latest_usage[found];
 		(parent.index != NONE && parent.key.created < process.key.created).then_some(parent.index)
+	}
+
+	/// The parent among the processes that ended since the sample before, which are few.
+	fn ended_parent(&self, process: &Process) -> Option<u32> {
+		let found = self.processes[self.running..].iter().position(|ended| {
+			ended.key.id == process.parent_id && ended.key.created < process.key.created
+		})?;
+		Some((self.running + found) as u32)
 	}
 
 	/// Lists the process, unless it is the idle one, and returns the processor time it used since the previous sample,
@@ -266,21 +294,27 @@ impl ProcessTable {
 				.and_then(|latest| self.earlier_processes.get(latest.index as usize))
 				.map(|earlier| earlier.used),
 			threads: entry.number_of_threads,
+			ended: false,
 			parent_id: entry.inherited_from_unique_process_id as u32,
-			name: self.location(name),
+			name: copy_name(&mut self.names, without_executable_extension(name)),
 		});
 		used
 	}
 
-	/// Where text inside the snapshot is, as kept in `Process::name`.
-	fn location(&self, text: &[u16]) -> (usize, usize) {
-		if text.is_empty() {
-			return (0, 0);
+	/// Lists once more the processes of the sample before that ended since, with what they used then.
+	fn add_ended(&mut self) {
+		for earlier in &self.earlier_processes {
+			let running = usage_of(&self.new_usage, earlier.key).is_some();
+			if !running && !earlier.ended {
+				let name = &self.earlier_names[earlier.name.clone()];
+				self.processes.push(Process {
+					earlier: Some(earlier.used),
+					ended: true,
+					name: copy_name(&mut self.names, name),
+					..earlier.clone()
+				});
+			}
 		}
-		(
-			text.as_ptr() as usize - self.snapshot.as_ptr() as usize,
-			text.len(),
-		)
 	}
 
 	fn latest(&self, key: ProcessKey) -> Option<Usage> {
@@ -294,6 +328,13 @@ fn usage_of(usages: &[Usage], key: ProcessKey) -> Option<Usage> {
 		.binary_search_by_key(&key.id, |usage| usage.key.id)
 		.ok()?;
 	Some(usages[index]).filter(|usage| usage.key == key)
+}
+
+/// Appends a name to the names of a sample and returns where it is.
+fn copy_name(names: &mut Vec<u16>, name: &[u16]) -> Range<usize> {
+	let start = names.len();
+	names.extend_from_slice(name);
+	start..names.len()
 }
 
 fn without_executable_extension(name: &[u16]) -> &[u16] {
@@ -316,6 +357,8 @@ mod tests {
 		GetCurrentProcess, GetProcessIoCounters, IO_COUNTERS,
 	};
 
+	use std::process::{Command, Stdio};
+
 	use super::*;
 
 	fn own_io_counters() -> IO_COUNTERS {
@@ -324,6 +367,74 @@ mod tests {
 		let read = unsafe { GetProcessIoCounters(GetCurrentProcess(), &raw mut counters) };
 		assert_ne!(read, 0);
 		counters
+	}
+
+	#[test]
+	fn ended_process_is_listed_once_more_then_dropped() {
+		let mut child = Command::new("cmd.exe")
+			.stdin(Stdio::piped())
+			.stdout(Stdio::null())
+			.spawn()
+			.unwrap();
+		let id = child.id();
+		let ended = |table: &ProcessTable| {
+			table
+				.all()
+				.iter()
+				.find(|process| process.key.id == id)
+				.map(|process| process.ended)
+		};
+		let mut table = ProcessTable::default();
+		table.sample(0.0).unwrap();
+		assert_eq!(ended(&table), Some(false));
+
+		child.kill().unwrap();
+		child.wait().unwrap();
+		table.sample(0.0).unwrap();
+		assert_eq!(ended(&table), Some(true));
+		assert!(table.count() < table.all().len());
+
+		table.sample(0.0).unwrap();
+		assert_eq!(ended(&table), None);
+	}
+
+	#[test]
+	fn child_of_an_ended_process_stays_under_it() {
+		let mut parent = Command::new("cmd.exe")
+			.args(["/c", "ping -n 30 127.0.0.1"])
+			.stdout(Stdio::null())
+			.spawn()
+			.unwrap();
+		let parent_id = parent.id();
+		let mut table = ProcessTable::default();
+		let started = |table: &ProcessTable| {
+			table
+				.all()
+				.iter()
+				.position(|process| process.parent_id == parent_id)
+		};
+		while {
+			table.sample(0.0).unwrap();
+			started(&table).is_none()
+		} {}
+
+		parent.kill().unwrap();
+		parent.wait().unwrap();
+		table.sample(0.0).unwrap();
+
+		let child = started(&table).unwrap() as u32;
+		let ended_parent = &table.all()[table.parent(child).unwrap() as usize];
+		assert_eq!(ended_parent.key.id, parent_id);
+		assert!(ended_parent.ended);
+		let child = &table.all()[child as usize];
+		if !child.ended {
+			let id = child.key.id.to_string();
+			Command::new("taskkill")
+				.args(["/f", "/pid", &id])
+				.stdout(Stdio::null())
+				.status()
+				.unwrap();
+		}
 	}
 
 	#[test]

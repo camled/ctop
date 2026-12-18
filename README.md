@@ -17,7 +17,9 @@ A lightweight, htop-like system monitor for the Windows console, made to cost th
   other accounts, filtered by name if you like. The disk rate counts all I/O a process transfers, as Task Manager
   does. The totals of processes and threads are in the system line.
 
-Numbers that went up since the last sample show in orange, those that went down in blue, as on a stock ticker.
+Numbers that went up since the last sample show in orange, those that went down in blue, as on a stock ticker. A
+process that started since the last sample has its name in green; one that ended stays on the list for one more sample,
+its name in red.
 
 The layout adapts to the size of the console: the cores go into as many columns as fit, the graphs into one row of
 four or two rows of two, and as the width shrinks the process list leaves out the command line, then the user, the threads,

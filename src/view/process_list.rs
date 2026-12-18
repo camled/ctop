@@ -12,7 +12,7 @@ use crate::screen::{Frame, Line, RESET};
 use crate::shown::Branch;
 
 use super::line;
-use super::style::{DIM, HEADER, SORTED_HEADER};
+use super::style::{DIM, ENDED, HEADER, SORTED_HEADER, STARTED};
 use super::trend::{Change, ONE_DECIMAL, decimal_step};
 use super::units::{GIGABYTE, MEGABYTE, byte_unit};
 
@@ -111,7 +111,7 @@ fn row(
 		line.repeat(' ', NAME_GAP);
 	}
 	let indent = branch_guides(line, columns.name_width, branch);
-	line.style(RESET);
+	line.style(name_style(process));
 	line.fit(
 		monitor.processes().name(process),
 		columns.name_width - indent,
@@ -175,6 +175,17 @@ fn branch_guides(line: &mut Line, width: usize, branch: Branch) -> usize {
 	line.style(DIM);
 	line.fit(guides, indent);
 	indent
+}
+
+/// The style of a process's name, marked in the sample it started or ended in.
+fn name_style(process: &Process) -> &'static str {
+	if process.ended {
+		ENDED
+	} else if process.earlier.is_none() {
+		STARTED
+	} else {
+		RESET
+	}
 }
 
 /// What goes before the name of a process in the tree, three cells for each level below the roots: lines that run on
