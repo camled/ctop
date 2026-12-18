@@ -102,14 +102,7 @@ fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 	field(line, "Uptime", format_args!("{}", Uptime(monitor.uptime())));
 	line.repeat(' ', GAP);
 	process_count(line, monitor, owner);
-	line.repeat(' ', GAP);
-	let threads = monitor.processes().thread_count();
-	styled_field(
-		line,
-		"Threads",
-		counted(monitor.earlier().threads.into(), threads.into()),
-		format_args!("{threads}"),
-	);
+	thread_count(line, monitor);
 	free_space(line, monitor);
 	battery(line, monitor);
 	line.repeat(' ', GAP);
@@ -134,6 +127,18 @@ fn process_count(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 	}
 	line.style(counted(monitor.earlier().processes as f64, count as f64));
 	line.print(format_args!(" {count}"));
+}
+
+/// The threads of all running processes.
+fn thread_count(line: &mut Line, monitor: &Monitor) {
+	let threads = monitor.processes().thread_count();
+	line.repeat(' ', GAP);
+	styled_field(
+		line,
+		"Threads",
+		counted(monitor.earlier().threads.into(), threads.into()),
+		format_args!("{threads}"),
+	);
 }
 
 /// The battery's charge, on computers with a battery.
