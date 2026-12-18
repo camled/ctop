@@ -9,6 +9,7 @@ use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use crate::battery::Battery;
 use crate::clock::ClockMonitor;
 use crate::command_lines::CommandLines;
+use crate::core_kinds::CoreKinds;
 use crate::cpu::CpuMonitor;
 use crate::disks::Disks;
 use crate::history::{History, Stack};
@@ -35,6 +36,7 @@ pub struct Histories {
 /// All readings of the system.
 pub struct Monitor {
 	cpu: CpuMonitor,
+	core_kinds: CoreKinds,
 	clock: ClockMonitor,
 	processes: ProcessTable,
 	shown: ShownProcesses,
@@ -56,6 +58,7 @@ impl Monitor {
 	pub fn start() -> io::Result<Self> {
 		let mut monitor = Self {
 			cpu: CpuMonitor::new(),
+			core_kinds: CoreKinds::read(),
 			clock: ClockMonitor::new()?,
 			processes: ProcessTable::default(),
 			shown: ShownProcesses::default(),
@@ -147,6 +150,11 @@ impl Monitor {
 	/// Load of the processors.
 	pub fn cpu(&self) -> &CpuMonitor {
 		&self.cpu
+	}
+
+	/// Which processors are performance cores and which efficiency cores.
+	pub fn core_kinds(&self) -> CoreKinds {
+		self.core_kinds
 	}
 
 	/// Average clock speed of the processors, in megahertz; `None` when the system does not count it.

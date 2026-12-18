@@ -63,3 +63,11 @@ pub const USER_TIME: &str = concat!("\x1b[38;2;", rgb!(user_time), "m");
 /// Processor time running the system's kernel and drivers.
 pub const KERNEL_TIME: &str = concat!("\x1b[38;2;", rgb!(kernel_time), "m");
 pub const MEMORY_USED: &str = concat!("\x1b[38;2;", rgb!(memory_used), "m");
+/// Processor time running programs on an efficiency core: the same hue, darker, so those cores read as a group.
+pub const EFFICIENCY_USER_TIME: &str = "\x1b[38;2;75;131;94m";
+/// Processor time running the kernel on an efficiency core.
+pub const EFFICIENCY_KERNEL_TIME: &str = "\x1b[38;2;146;70;76m";
+/// The letter of a performance core, warm and bold, so those cores stand out in the grid.
+pub const PERFORMANCE_CORE: &str = "\x1b[1;38;2;209;154;102m";
+/// The letter of an efficiency core, plain but brighter than the dim number before it.
+pub const EFFICIENCY_CORE: &str = "\x1b[22;38;2;171;178;191m";
