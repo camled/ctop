@@ -5,6 +5,7 @@ mod battery;
 mod clock;
 mod command_lines;
 mod console;
+mod core_kinds;
 mod cpu;
 mod disks;
 mod filter;

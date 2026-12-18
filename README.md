@@ -4,8 +4,8 @@ A lightweight, htop-like system monitor for the Windows console, made to cost th
 
 ## What it shows
 
-- **CPU**: the load of every core, split into kernel time (red, at the bottom) and user time (green), and the average
-  clock speed in GHz.
+- **CPU**: the load of every core, split into kernel time (red, at the bottom) and user time (green), with p or e by
+  each core on processors with performance and efficiency cores, and the average clock speed in GHz.
 - **Memory**: physical memory in use.
 - **Disk and network**: bytes read and written by the physical disks, received and sent by the physical network
   adapters.

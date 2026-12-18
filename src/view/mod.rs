@@ -88,7 +88,7 @@ fn core_grid(frame: &mut Frame, layout: &Layout, space_before: bool, monitor: &M
 		if space_before {
 			frame.line(0);
 		}
-		bars::core_grid(frame, layout, grid, monitor.cpu().cores());
+		bars::core_grid(frame, layout, grid, monitor);
 	}
 }
 
