@@ -10,7 +10,7 @@ use windows_sys::Wdk::System::SystemInformation::{
 use crate::nt;
 
 /// One processor group holds at most 64 logical processors, and the information class reports only the caller's group.
-const MAX_PROCESSORS: usize = 64;
+pub const MAX_PROCESSORS: usize = 64;
 
 /// `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`; times in 100 ns units, `kernel` includes `idle`.
 #[repr(C)]

@@ -71,9 +71,15 @@ impl SortKey {
 	/// The busiest first by this key, then by another reading, so the order of a busy list stays steady.
 	pub fn order(self) -> fn(&Process, &Process) -> Ordering {
 		match self {
-			Self::Cpu => |a, b| b.cpu.total_cmp(&a.cpu).then(b.memory.cmp(&a.memory)),
-			Self::Memory => |a, b| b.memory.cmp(&a.memory).then(b.cpu.total_cmp(&a.cpu)),
-			Self::Disk => |a, b| b.disk.total_cmp(&a.disk).then(b.cpu.total_cmp(&a.cpu)),
+			Self::Cpu => {
+				|a, b| (b.used.cpu.total_cmp(&a.used.cpu)).then(b.used.memory.cmp(&a.used.memory))
+			}
+			Self::Memory => {
+				|a, b| (b.used.memory.cmp(&a.used.memory)).then(b.used.cpu.total_cmp(&a.used.cpu))
+			}
+			Self::Disk => {
+				|a, b| (b.used.disk.total_cmp(&a.used.disk)).then(b.used.cpu.total_cmp(&a.used.cpu))
+			}
 		}
 	}
 }
@@ -85,16 +91,25 @@ pub struct ProcessKey {
 	created: i64,
 }
 
-/// One process in the last sample.
-#[derive(Clone, Debug)]
-pub struct Process {
-	pub key: ProcessKey,
+/// What a process used in a sample.
+#[derive(Clone, Copy, Debug)]
+pub struct Used {
 	/// Share of all processors' time since the previous sample, from 0 to 1, as Task Manager shows it.
 	pub cpu: f32,
 	/// Private working set in bytes, the memory Task Manager shows.
 	pub memory: u64,
 	/// Bytes read and written per second since the previous sample, from files and devices, the cache included.
 	pub disk: f32,
+}
+
+/// One process in the last sample.
+#[derive(Clone, Debug)]
+pub struct Process {
+	pub key: ProcessKey,
+	pub used: Used,
+	/// What the process used in the sample before, to tell which way its use went; `None` for a process new in this
+	/// sample.
+	pub earlier: Option<Used>,
 	pub threads: u32,
 	/// Id of the process that started it, which may have ended and given its id to another process since.
 	parent_id: u32,
@@ -119,6 +134,8 @@ pub struct ProcessTable {
 	/// Words, not bytes, because the entries the kernel writes need 8-byte alignment.
 	snapshot: Vec<u64>,
 	processes: Vec<Process>,
+	/// The processes of the sample before, which `latest_usage` indexes until the new sample is complete.
+	earlier_processes: Vec<Process>,
 	/// Usage in the last sample, sorted by process id.
 	latest_usage: Vec<Usage>,
 	/// Usage being collected in a sample, to replace `latest_usage` when it is complete.
@@ -134,6 +151,7 @@ impl ProcessTable {
 			&mut self.snapshot,
 			SNAPSHOT_SLACK,
 		)?;
+		std::mem::swap(&mut self.processes, &mut self.earlier_processes);
 		self.processes.clear();
 		self.new_usage.clear();
 		let base = self.snapshot.as_ptr().cast::<u8>();
@@ -152,7 +170,7 @@ impl ProcessTable {
 		}
 		let whole = processor_time as f32;
 		for process in &mut self.processes {
-			process.cpu = rate(process.cpu, whole);
+			process.used.cpu = rate(process.used.cpu, whole);
 		}
 		self.new_usage.sort_unstable_by_key(|usage| usage.key.id);
 		std::mem::swap(&mut self.latest_usage, &mut self.new_usage);
@@ -223,7 +241,8 @@ impl ProcessTable {
 			transferred: entry.read_transfer_count + entry.write_transfer_count,
 		};
 		self.new_usage.push(usage);
-		let previous = self.latest(usage.key).unwrap_or(usage);
+		let latest = self.latest(usage.key);
+		let previous = latest.unwrap_or(usage);
 		let used = usage.processor_time - previous.processor_time;
 		if entry.unique_process_id == IDLE_PROCESS_ID {
 			return used;
@@ -232,9 +251,14 @@ impl ProcessTable {
 		let name = unsafe { entry.image_name.units() };
 		self.processes.push(Process {
 			key: usage.key,
-			cpu: used as f32,
-			memory: entry.working_set_private_size as u64,
-			disk: rate((usage.transferred - previous.transferred) as f32, seconds),
+			used: Used {
+				cpu: used as f32,
+				memory: entry.working_set_private_size as u64,
+				disk: rate((usage.transferred - previous.transferred) as f32, seconds),
+			},
+			earlier: latest
+				.and_then(|latest| self.earlier_processes.get(latest.index as usize))
+				.map(|earlier| earlier.used),
 			threads: entry.number_of_threads,
 			parent_id: entry.inherited_from_unique_process_id as u32,
 			name: self.location(name),
@@ -309,7 +333,7 @@ mod tests {
 
 		table.sample(0.05).unwrap();
 
-		let sum: f32 = table.processes.iter().map(|process| process.cpu).sum();
+		let sum: f32 = table.processes.iter().map(|process| process.used.cpu).sum();
 		assert!(sum > 0.0 && sum <= 1.0001, "{sum}");
 	}
 

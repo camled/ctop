@@ -10,7 +10,7 @@ use crate::battery::Battery;
 use crate::clock::ClockMonitor;
 use crate::command_lines::CommandLines;
 use crate::core_kinds::CoreKinds;
-use crate::cpu::CpuMonitor;
+use crate::cpu::{CpuMonitor, MAX_PROCESSORS};
 use crate::disks::Disks;
 use crate::history::{History, Stack};
 use crate::memory::Memory;
@@ -33,6 +33,38 @@ pub struct Histories {
 	pub network: History,
 }
 
+/// The values shown of a sample, kept to tell which way each went by the next one.
+#[derive(Clone, Copy)]
+pub struct Readings {
+	/// Busy share of each processor.
+	pub cores: [f32; MAX_PROCESSORS],
+	/// Busy share of all processors together.
+	pub cpu: f32,
+	pub megahertz: Option<f32>,
+	pub memory: Memory,
+	pub disk: Throughput,
+	pub network: Throughput,
+	pub processes: usize,
+	pub threads: u32,
+	pub battery: Option<Battery>,
+}
+
+impl Default for Readings {
+	fn default() -> Self {
+		Self {
+			cores: [0.0; MAX_PROCESSORS],
+			cpu: 0.0,
+			megahertz: None,
+			memory: Memory::default(),
+			disk: Throughput::default(),
+			network: Throughput::default(),
+			processes: 0,
+			threads: 0,
+			battery: None,
+		}
+	}
+}
+
 /// All readings of the system.
 pub struct Monitor {
 	cpu: CpuMonitor,
@@ -51,6 +83,7 @@ pub struct Monitor {
 	battery: Option<Battery>,
 	uptime: Duration,
 	histories: Histories,
+	earlier: Readings,
 }
 
 impl Monitor {
@@ -78,6 +111,7 @@ impl Monitor {
 				disk: History::new(),
 				network: History::new(),
 			},
+			earlier: Readings::default(),
 		};
 		monitor.measure()?;
 		thread::sleep(WARM_UP);
@@ -207,12 +241,18 @@ impl Monitor {
 		self.uptime
 	}
 
+	/// The values shown of the sample before the last.
+	pub fn earlier(&self) -> &Readings {
+		&self.earlier
+	}
+
 	/// Recent samples of the loads and the traffic.
 	pub fn histories(&self) -> &Histories {
 		&self.histories
 	}
 
 	fn measure(&mut self) -> io::Result<()> {
+		self.earlier = self.readings();
 		self.cpu.sample()?;
 		self.clock.sample()?;
 		let seconds = self.cpu.seconds();
@@ -226,6 +266,24 @@ impl Monitor {
 		// SAFETY: plain query of the time since the system started.
 		self.uptime = Duration::from_millis(unsafe { GetTickCount64() });
 		Ok(())
+	}
+
+	fn readings(&self) -> Readings {
+		let mut cores = [0.0; MAX_PROCESSORS];
+		for (core, load) in cores.iter_mut().zip(self.cpu.cores()) {
+			*core = load.busy();
+		}
+		Readings {
+			cores,
+			cpu: self.cpu.total().busy(),
+			megahertz: self.clock.megahertz(),
+			memory: self.memory,
+			disk: self.disk.throughput(),
+			network: self.network.throughput(),
+			processes: self.processes.count(),
+			threads: self.processes.thread_count(),
+			battery: self.battery,
+		}
 	}
 }
 

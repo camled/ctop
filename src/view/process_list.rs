@@ -13,12 +13,15 @@ use crate::shown::Branch;
 
 use super::line;
 use super::style::{DIM, HEADER, SORTED_HEADER};
+use super::trend::{Change, ONE_DECIMAL, decimal_step};
 use super::units::{GIGABYTE, MEGABYTE, byte_unit};
 
 /// A process's CPU share below this shows as 0.0, so it is dimmed like nothing.
 const VISIBLE_CPU_SHARE: f32 = 0.0005;
 /// A process's disk rate below this, in bytes per second, shows as 0.0 MB/s, so it is dimmed like nothing.
 const VISIBLE_DISK_RATE: f32 = 0.05 * MEGABYTE as f32;
+/// The step of the CPU share, shown in percent with one decimal.
+const CPU_STEP: f64 = 0.001;
 /// Width of the unit after the memory amount, as ` GB`.
 const MEMORY_UNIT_WIDTH: usize = 3;
 /// Width of the unit after the disk rate, as ` MB/s`.
@@ -113,21 +116,27 @@ fn row(
 		branch,
 		monitor.processes().name(process),
 	);
-	dim_below(&mut line, process.cpu, VISIBLE_CPU_SHARE);
+	let (used, earlier) = (process.used, process.earlier.unwrap_or(process.used));
+	let cpu = Change::between(earlier.cpu, used.cpu);
+	line.style(cpu.style(CPU_STEP, dim_below(used.cpu, VISIBLE_CPU_SHARE)));
 	line.print(format_args!(
 		" {:>width$.1}",
-		process.cpu * 100.0,
+		cpu.now * 100.0,
 		width = CPU_WIDTH - 1
 	));
 	if columns.memory {
-		line.style(RESET);
-		memory_size(&mut line, process.memory);
+		memory_size(
+			&mut line,
+			Change::between(earlier.memory as f64, used.memory as f64),
+		);
 	}
 	if columns.disk {
-		dim_below(&mut line, process.disk, VISIBLE_DISK_RATE);
+		let in_megabytes = |rate: f32| f64::from(rate) / MEGABYTE;
+		let disk = Change::between(in_megabytes(earlier.disk), in_megabytes(used.disk));
+		line.style(disk.style(ONE_DECIMAL, dim_below(used.disk, VISIBLE_DISK_RATE)));
 		line.print(format_args!(
 			" {:>width$.1} MB/s",
-			f64::from(process.disk) / MEGABYTE,
+			disk.now,
 			width = DISK_WIDTH - 1 - DISK_UNIT_WIDTH
 		));
 	}
@@ -154,9 +163,9 @@ fn row(
 	}
 }
 
-/// Dims a reading too small to show as more than nothing.
-fn dim_below(line: &mut Line, reading: f32, visible: f32) {
-	line.style(if reading < visible { DIM } else { RESET });
+/// The style of a reading: dim when too small to show as more than nothing.
+fn dim_below(reading: f32, visible: f32) -> &'static str {
+	if reading < visible { DIM } else { RESET }
 }
 
 /// The name after the dim lines of its branch, which take no more than half the column.
@@ -183,14 +192,14 @@ fn guides(branch: Branch) -> impl Iterator<Item = &'static str> + Clone {
 	ancestors.chain(own)
 }
 
-/// The memory column: gigabytes with a decimal, smaller amounts whole.
-fn memory_size(line: &mut Line, bytes: u64) {
-	let bytes = bytes as f64;
-	let (divisor, unit) = byte_unit(bytes);
-	let decimals = usize::from(bytes >= GIGABYTE);
+/// The memory column: gigabytes with a decimal, smaller amounts whole, in the colour of its change.
+fn memory_size(line: &mut Line, bytes: Change) {
+	let (divisor, unit) = byte_unit(bytes.now);
+	let decimals = usize::from(bytes.now >= GIGABYTE);
+	line.style(bytes.style(divisor * decimal_step(decimals), RESET));
 	line.print(format_args!(
 		" {:>width$.decimals$} {unit}",
-		bytes / divisor,
+		bytes.now / divisor,
 		width = MEMORY_WIDTH - 1 - MEMORY_UNIT_WIDTH
 	));
 }
