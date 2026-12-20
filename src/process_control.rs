@@ -91,16 +91,19 @@ fn created(process: &OwnedHandle) -> io::Result<i64> {
 
 #[cfg(test)]
 mod tests {
+	use std::os::windows::process::CommandExt;
 	use std::process::{Child, Command, Stdio};
 
 	use super::*;
 	use crate::processes::ProcessTable;
 
-	/// A command prompt that waits for input that never comes, with its key.
+	/// A command prompt of normal priority that waits for input that never comes, with its key. The priority is set
+	/// because a process started from a below-normal one, as on GitHub's runners, inherits its class.
 	fn waiting_process() -> (Child, ProcessKey) {
 		let child = Command::new("cmd.exe")
 			.stdin(Stdio::piped())
 			.stdout(Stdio::null())
+			.creation_flags(NORMAL_PRIORITY_CLASS)
 			.spawn()
 			.unwrap();
 		let mut table = ProcessTable::default();
