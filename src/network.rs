@@ -15,13 +15,14 @@ use crate::win32;
 const HARDWARE_INTERFACE: u8 = 1;
 const FILTER_INTERFACE: u8 = 2;
 
-/// How long the list of adapters is trusted before it is made again, so an adapter plugged in shows within that time.
-/// Listing them is cheap, but reading the counters of all interfaces every sample costs several times more than
-/// reading only the physical adapters'.
+/// How long the list of adapters is trusted before it is made again, so an adapter plugged in or used for the first
+/// time shows within that time. Listing them is cheap, but reading the counters of all interfaces every sample costs
+/// several times more than reading only the physical adapters'.
 const LIST_LIFETIME: Duration = Duration::from_secs(30);
 
 /// The physical network adapters. Virtual adapters and filters are left out, because what they carry passes through a
-/// physical adapter too.
+/// physical adapter too, and so are adapters that have carried nothing since the system started, as the several that
+/// Windows makes for a Wi-Fi card, because reading each costs as much as reading the one in use.
 pub struct NetworkAdapters {
 	/// The `NET_LUID` values of the adapters.
 	interfaces: Vec<u64>,
@@ -33,7 +34,7 @@ impl NetworkAdapters {
 	/// Lists the physical adapters there are now.
 	pub fn list() -> io::Result<Self> {
 		Ok(Self {
-			interfaces: physical_interfaces()?,
+			interfaces: used_interfaces()?,
 			listed: Instant::now(),
 			meter: ThroughputMeter::default(),
 		})
@@ -56,7 +57,7 @@ impl NetworkAdapters {
 	/// Lists the adapters that there are now. What a new one carried before it was listed must not count as carried
 	/// since the last sample, so a changed list starts the counts over.
 	fn list_again(&mut self) -> io::Result<()> {
-		let interfaces = physical_interfaces()?;
+		let interfaces = used_interfaces()?;
 		if interfaces != self.interfaces {
 			self.interfaces = interfaces;
 			self.meter.restart();
@@ -72,6 +73,15 @@ impl NetworkAdapters {
 			.filter_map(|&interface| counters(interface))
 			.fold(Traffic::default(), Traffic::add)
 	}
+}
+
+/// The physical adapters that have carried anything since the system started.
+fn used_interfaces() -> io::Result<Vec<u64>> {
+	let mut interfaces = physical_interfaces()?;
+	interfaces.retain(|&interface| {
+		counters(interface).is_some_and(|traffic| traffic != Traffic::default())
+	});
+	Ok(interfaces)
 }
 
 fn physical_interfaces() -> io::Result<Vec<u64>> {
@@ -122,15 +132,14 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn listed_adapters_have_the_traffic_of_their_interfaces() {
+	fn listed_adapters_have_carried_traffic() {
 		let adapters = NetworkAdapters::list().unwrap();
 
-		let traffic = adapters.traffic();
-
-		let interfaces = adapters.interfaces.len();
 		assert!(
-			interfaces == 0 || traffic.incoming > 0,
-			"{interfaces} adapters, {traffic:?}"
+			adapters
+				.interfaces
+				.iter()
+				.all(|&interface| counters(interface) != Some(Traffic::default()))
 		);
 	}
 }
