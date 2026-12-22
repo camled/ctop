@@ -52,6 +52,12 @@ impl ThroughputMeter {
 		self.counted = Some(traffic);
 	}
 
+	/// Drops the counts taken, so the next ones, of other devices, are not compared with them; the throughput stays
+	/// until the counts after those.
+	pub fn restart(&mut self) {
+		self.counted = None;
+	}
+
 	/// Throughput between the last two samples.
 	pub fn throughput(&self) -> Throughput {
 		self.throughput
@@ -101,6 +107,19 @@ mod tests {
 				outgoing: 250.0
 			}
 		);
+	}
+
+	#[test]
+	fn counts_after_a_restart_keep_the_throughput() {
+		let mut meter = ThroughputMeter::default();
+		meter.count(traffic(1000, 2000), 1.0);
+		meter.count(traffic(2000, 2500), 1.0);
+		let throughput = meter.throughput();
+
+		meter.restart();
+		meter.count(traffic(900_000, 900_000), 1.0);
+
+		assert_eq!(meter.throughput(), throughput);
 	}
 
 	#[test]

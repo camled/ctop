@@ -8,7 +8,7 @@ use windows_sys::Win32::NetworkManagement::IpHelper::{
 };
 use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
 
-use crate::traffic::Traffic;
+use crate::traffic::{Throughput, ThroughputMeter, Traffic};
 use crate::win32;
 
 /// Bits of `InterfaceAndOperStatusFlags`.
@@ -23,8 +23,10 @@ const LIST_LIFETIME: Duration = Duration::from_secs(30);
 /// The physical network adapters. Virtual adapters and filters are left out, because what they carry passes through a
 /// physical adapter too.
 pub struct NetworkAdapters {
-	interfaces: Vec<NET_LUID_LH>,
+	/// The `NET_LUID` values of the adapters.
+	interfaces: Vec<u64>,
 	listed: Instant,
+	meter: ThroughputMeter,
 }
 
 impl NetworkAdapters {
@@ -33,19 +35,38 @@ impl NetworkAdapters {
 		Ok(Self {
 			interfaces: physical_interfaces()?,
 			listed: Instant::now(),
+			meter: ThroughputMeter::default(),
 		})
 	}
 
-	/// Lists the adapters again when the list is old enough that an adapter may have come or gone.
-	pub fn follow_changes(&mut self) -> io::Result<()> {
+	/// Measures the throughput over the `seconds` since the previous sample.
+	pub fn sample(&mut self, seconds: f32) -> io::Result<()> {
 		if self.listed.elapsed() >= LIST_LIFETIME {
-			*self = Self::list()?;
+			self.list_again()?;
 		}
+		self.meter.count(self.traffic(), seconds);
+		Ok(())
+	}
+
+	/// Bytes received and sent per second between the last two samples.
+	pub fn throughput(&self) -> Throughput {
+		self.meter.throughput()
+	}
+
+	/// Lists the adapters that there are now. What a new one carried before it was listed must not count as carried
+	/// since the last sample, so a changed list starts the counts over.
+	fn list_again(&mut self) -> io::Result<()> {
+		let interfaces = physical_interfaces()?;
+		if interfaces != self.interfaces {
+			self.interfaces = interfaces;
+			self.meter.restart();
+		}
+		self.listed = Instant::now();
 		Ok(())
 	}
 
 	/// Bytes received and sent by the adapters since the system started.
-	pub fn traffic(&self) -> Traffic {
+	fn traffic(&self) -> Traffic {
 		self.interfaces
 			.iter()
 			.filter_map(|&interface| counters(interface))
@@ -53,7 +74,7 @@ impl NetworkAdapters {
 	}
 }
 
-fn physical_interfaces() -> io::Result<Vec<NET_LUID_LH>> {
+fn physical_interfaces() -> io::Result<Vec<u64>> {
 	let mut table = ptr::null_mut();
 	// SAFETY: the system allocates the table and puts its address in `table`.
 	win32::check_error(unsafe {
@@ -69,7 +90,8 @@ fn physical_interfaces() -> io::Result<Vec<NET_LUID_LH>> {
 	let interfaces = rows
 		.iter()
 		.filter(|row| is_physical(row))
-		.map(|row| row.InterfaceLuid)
+		// SAFETY: every member of the union covers the same 64 bits, as this one gives them whole.
+		.map(|row| unsafe { row.InterfaceLuid.Value })
 		.collect();
 	// SAFETY: the table came from `GetIfTable2Ex` and nothing refers to it any more.
 	unsafe { FreeMibTable(table.cast()) };
@@ -82,9 +104,9 @@ fn is_physical(row: &MIB_IF_ROW2) -> bool {
 }
 
 /// The interface's counts, or `None` when the adapter went away after it was listed; the next listing drops it.
-fn counters(interface: NET_LUID_LH) -> Option<Traffic> {
+fn counters(interface: u64) -> Option<Traffic> {
 	let mut row = MIB_IF_ROW2 {
-		InterfaceLuid: interface,
+		InterfaceLuid: NET_LUID_LH { Value: interface },
 		..Default::default()
 	};
 	// SAFETY: the row names the interface to read and is a valid structure for the function to fill.

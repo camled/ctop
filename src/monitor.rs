@@ -84,8 +84,7 @@ pub struct Monitor {
 	disk: ThroughputMeter,
 	fixed_drives: FixedDrives,
 	free_space: FreeSpace,
-	network_adapters: NetworkAdapters,
-	network: ThroughputMeter,
+	network: NetworkAdapters,
 	power: PowerWatch,
 	battery: Option<Battery>,
 	uptime: Duration,
@@ -109,8 +108,7 @@ impl Monitor {
 			disk: ThroughputMeter::default(),
 			fixed_drives: FixedDrives::default(),
 			free_space: FreeSpace::default(),
-			network_adapters: NetworkAdapters::list()?,
-			network: ThroughputMeter::default(),
+			network: NetworkAdapters::list()?,
 			power: PowerWatch::start()?,
 			battery: None,
 			uptime: Duration::ZERO,
@@ -279,8 +277,7 @@ impl Monitor {
 		self.disk.count(self.disks.traffic(), seconds);
 		self.fixed_drives.follow(drive_letters);
 		self.free_space = self.fixed_drives.free_space();
-		self.network_adapters.follow_changes()?;
-		self.network.count(self.network_adapters.traffic(), seconds);
+		self.network.sample(seconds)?;
 		self.battery = Battery::read();
 		// SAFETY: plain query of the time since the system started.
 		self.uptime = Duration::from_millis(unsafe { GetTickCount64() });
