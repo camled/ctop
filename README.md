@@ -2,6 +2,8 @@
 
 A lightweight, htop-like system monitor for the Windows console, made to cost the system as little as possible.
 
+![ctop with sample data: processor bars, history graphs and the process list](docs/list.png)
+
 ## What it shows
 
 - **CPU**: the load of every core, split into kernel time (red, at the bottom) and user time (green), with p or e by
@@ -26,6 +28,10 @@ its name in red.
 The layout adapts to the size of the console: the cores go into as many columns as fit, the graphs into one row of
 four or two rows of two, and as the width shrinks the process list leaves out the command line, then the user, the threads,
 the PID, the disk and the memory.
+
+The same processes as a tree, with one selected:
+
+![ctop with sample data: the process tree with a selected process](docs/tree.png)
 
 ## Keys
 
