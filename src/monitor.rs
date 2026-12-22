@@ -83,7 +83,6 @@ pub struct Monitor {
 	disks: Disks,
 	disk: ThroughputMeter,
 	fixed_drives: FixedDrives,
-	free_space: FreeSpace,
 	network: NetworkAdapters,
 	power: PowerWatch,
 	battery: Option<Battery>,
@@ -107,7 +106,6 @@ impl Monitor {
 			disks: Disks::open(),
 			disk: ThroughputMeter::default(),
 			fixed_drives: FixedDrives::default(),
-			free_space: FreeSpace::default(),
 			network: NetworkAdapters::list()?,
 			power: PowerWatch::start()?,
 			battery: None,
@@ -230,7 +228,7 @@ impl Monitor {
 
 	/// Free space of the fixed drives.
 	pub fn free_space(&self) -> &FreeSpace {
-		&self.free_space
+		self.fixed_drives.free_space()
 	}
 
 	/// Bytes received and sent per second by the network adapters.
@@ -275,8 +273,7 @@ impl Monitor {
 		let drive_letters = win32::drive_letters();
 		self.disks.follow_changes(drive_letters);
 		self.disk.count(self.disks.traffic(), seconds);
-		self.fixed_drives.follow(drive_letters);
-		self.free_space = self.fixed_drives.free_space();
+		self.fixed_drives.sample(drive_letters);
 		self.network.sample(seconds)?;
 		self.battery = Battery::read();
 		// SAFETY: plain query of the time since the system started.
@@ -299,7 +296,7 @@ impl Monitor {
 			processes: self.processes.count(),
 			threads: self.processes.thread_count(),
 			battery: self.battery,
-			free_space: self.free_space,
+			free_space: *self.fixed_drives.free_space(),
 		}
 	}
 }
