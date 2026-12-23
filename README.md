@@ -8,7 +8,8 @@ A lightweight, htop-like system monitor for the Windows console, made to cost th
 
 - **CPU**: the load of every core, split into kernel time (red, at the bottom) and user time (green), with p or e by
   each core on processors with performance and efficiency cores, and the average clock speed in GHz.
-- **Memory**: physical memory in use.
+- **Memory**: physical memory in use and, darker above it in the graph, memory that Windows fills with recently used
+  files and gives back as soon as a program needs it.
 - **Disk and network**: bytes read and written by the physical disks, received and sent by the physical network
   adapters.
 - **History**: graphs of the CPU, RAM, disk and network over time. When the console is too small for them, bars of the

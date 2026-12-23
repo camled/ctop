@@ -27,8 +27,8 @@ use crate::win32;
 /// Time between the baseline sample and the first one shown, so the first frame already has the load of processes.
 const WARM_UP: Duration = Duration::from_millis(250);
 
-/// The recent samples of the loads and the traffic: CPU kernel time under the whole busy time, memory in use as one
-/// part, and the bytes per second coming in under all bytes per second.
+/// The recent samples of the loads and the traffic: CPU kernel time under the whole busy time, memory in use
+/// under all that holds anything, and the bytes per second coming in under all bytes per second.
 pub struct Histories {
 	pub cpu: History,
 	pub memory: History,
@@ -127,14 +127,13 @@ impl Monitor {
 	pub fn sample(&mut self) -> io::Result<()> {
 		self.measure()?;
 		let cpu = self.cpu.total();
-		let memory = self.memory.used_share();
 		self.histories.cpu.push(Stack {
 			lower: cpu.kernel,
 			whole: cpu.busy(),
 		});
 		self.histories.memory.push(Stack {
-			lower: memory,
-			whole: memory,
+			lower: self.memory.used_share(),
+			whole: self.memory.filled_share(),
 		});
 		self.histories
 			.disk

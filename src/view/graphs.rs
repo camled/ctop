@@ -48,8 +48,8 @@ macro_rules! graph_colours {
 }
 /// Kernel time at the bottom of the CPU graph, programs' time above it.
 const CPU_GRAPH: GraphColours = graph_colours!(kernel_time, user_time);
-/// Memory has one part, so its graph has one colour.
-const MEMORY_GRAPH: GraphColours = graph_colours!(memory_used, memory_used);
+/// Memory in use at the bottom of the memory graph, cached memory above it.
+const MEMORY_GRAPH: GraphColours = graph_colours!(memory_used, memory_cached);
 /// Reading at the bottom of the disk graph, writing above it.
 const DISK_GRAPH: GraphColours = graph_colours!(disk_read, disk_write);
 /// Receiving at the bottom of the network graph, sending above it.

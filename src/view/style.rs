@@ -11,6 +11,10 @@ macro_rules! rgb {
 	(memory_used) => {
 		"229;192;123"
 	};
+	// The same hue as memory in use, much darker, because it is as good as free.
+	(memory_cached) => {
+		"84;73;51"
+	};
 	(disk_read) => {
 		"86;182;194"
 	};
