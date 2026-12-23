@@ -1,4 +1,4 @@
-//! Amounts and rates of bytes in the units people read.
+//! Amounts and rates in the units people read.
 
 use std::fmt;
 

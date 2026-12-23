@@ -18,6 +18,9 @@ use super::{cpu_busy, line, memory_share, memory_used};
 /// A traffic graph never gets a scale below this, in bytes per second, so a trickle stays near the bottom.
 const MIN_TRAFFIC_SCALE: f32 = MEGABYTE as f32;
 
+/// The widest caption of the CPU graph; in a narrower graph it leaves the power out.
+const CPU_CAPTION_WIDTH: usize = "CPU 100% 5.00 GHz 100 W".len();
+
 /// Styles of a graph of two stacked parts.
 struct GraphColours {
 	lower: &'static str,
@@ -110,16 +113,12 @@ impl Chart {
 		let earlier = monitor.earlier();
 		match self {
 			Self::Cpu => {
+				let has_room_for_power = line.room() >= CPU_CAPTION_WIDTH;
 				line.text("CPU");
 				share(line, cpu_busy(monitor));
-				if let Some(megahertz) = monitor.megahertz() {
-					let gigahertz = |megahertz: f32| f64::from(megahertz) / 1000.0;
-					let gigahertz =
-						Change::since(earlier.megahertz.map(gigahertz), gigahertz(megahertz));
-					line.style(gigahertz.style(TWO_DECIMALS, DIM));
-					line.print(format_args!(" {:.2}", gigahertz.now));
-					line.style(DIM);
-					line.text(" GHz");
+				clock(line, monitor);
+				if has_room_for_power {
+					power(line, monitor);
 				}
 			}
 			Self::Memory => {
@@ -236,6 +235,35 @@ fn share(line: &mut Line, share: Change) {
 	line.style(share.style(WHOLE_PERCENT, RESET));
 	line.print(format_args!(" {:.0}%", share.now * 100.0));
 	line.style(DIM);
+}
+
+/// The average clock speed of the processors, when the system counts it.
+fn clock(line: &mut Line, monitor: &Monitor) {
+	let Some(megahertz) = monitor.megahertz() else {
+		return;
+	};
+	let gigahertz = |megahertz: f32| f64::from(megahertz) / 1000.0;
+	let gigahertz = Change::since(
+		monitor.earlier().megahertz.map(gigahertz),
+		gigahertz(megahertz),
+	);
+	line.style(gigahertz.style(TWO_DECIMALS, DIM));
+	line.print(format_args!(" {:.2}", gigahertz.now));
+	line.style(DIM);
+	line.text(" GHz");
+}
+
+/// The power the processors draw, when the system measures it.
+fn power(line: &mut Line, monitor: &Monitor) {
+	let Some(watts) = monitor.watts() else {
+		return;
+	};
+	let rate = Rate(watts.into());
+	let before = monitor.earlier().watts.unwrap_or(watts);
+	line.style(rate_style(before.into(), rate, DIM));
+	line.print(format_args!(" {rate}"));
+	line.style(DIM);
+	line.text(" W");
 }
 
 /// Traffic in and out after arrows, in down, out up, in the colours of their parts of the graph; a rate that changed

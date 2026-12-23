@@ -13,6 +13,7 @@ use crate::command_lines::CommandLines;
 use crate::core_kinds::CoreKinds;
 use crate::cpu::{CpuMonitor, MAX_PROCESSORS};
 use crate::disks::Disks;
+use crate::energy::PowerMeter;
 use crate::free_space::{FixedDrives, FreeSpace};
 use crate::history::{History, Stack};
 use crate::memory::Memory;
@@ -44,6 +45,7 @@ pub struct Readings {
 	/// Busy share of all processors together.
 	pub cpu: f32,
 	pub megahertz: Option<f32>,
+	pub watts: Option<f32>,
 	pub memory: Memory,
 	pub disk: Throughput,
 	pub network: Throughput,
@@ -59,6 +61,7 @@ impl Default for Readings {
 			cores: [0.0; MAX_PROCESSORS],
 			cpu: 0.0,
 			megahertz: None,
+			watts: None,
 			memory: Memory::default(),
 			disk: Throughput::default(),
 			network: Throughput::default(),
@@ -75,6 +78,7 @@ pub struct Monitor {
 	cpu: CpuMonitor,
 	core_kinds: CoreKinds,
 	clock: ClockMonitor,
+	power_meter: PowerMeter,
 	processes: ProcessTable,
 	shown: ShownProcesses,
 	owners: Owners,
@@ -98,6 +102,7 @@ impl Monitor {
 			cpu: CpuMonitor::new(),
 			core_kinds: CoreKinds::read(),
 			clock: ClockMonitor::new()?,
+			power_meter: PowerMeter::find(),
 			processes: ProcessTable::default(),
 			shown: ShownProcesses::default(),
 			owners: Owners::new()?,
@@ -200,6 +205,11 @@ impl Monitor {
 		self.clock.megahertz()
 	}
 
+	/// Power the processors draw, in watts; `None` when the system does not measure it.
+	pub fn watts(&self) -> Option<f32> {
+		self.power_meter.watts()
+	}
+
 	/// All processes of the last sample.
 	pub fn processes(&self) -> &ProcessTable {
 		&self.processes
@@ -264,6 +274,7 @@ impl Monitor {
 		self.earlier = self.readings();
 		self.cpu.sample()?;
 		self.clock.sample()?;
+		self.power_meter.sample();
 		let seconds = self.cpu.seconds();
 		self.processes.sample(seconds)?;
 		self.owners.forget_unlisted(&self.processes);
@@ -289,6 +300,7 @@ impl Monitor {
 			cores,
 			cpu: self.cpu.total().busy(),
 			megahertz: self.clock.megahertz(),
+			watts: self.power_meter.watts(),
 			memory: self.memory,
 			disk: self.disk.throughput(),
 			network: self.network.throughput(),

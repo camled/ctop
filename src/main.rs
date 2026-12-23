@@ -11,6 +11,7 @@ mod cpu;
 mod cursor;
 mod device;
 mod disks;
+mod energy;
 mod filter;
 mod free_space;
 mod history;
