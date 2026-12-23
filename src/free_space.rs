@@ -14,10 +14,24 @@ const DRIVE_LETTERS: usize = 26;
 /// opens each drive.
 const LIFETIME: Duration = Duration::from_secs(5);
 
-/// Bytes free for the user on each fixed drive; removable and network drives are left out, as asking them can wait on
-/// slow media or the network.
+/// The space of a drive in bytes, as far as the user may use it.
+#[derive(Clone, Copy, Debug)]
+pub struct DriveSpace {
+	pub free: u64,
+	pub size: u64,
+}
+
+impl DriveSpace {
+	/// Share of the drive that is free, from 0 to 1.
+	pub fn free_share(self) -> f32 {
+		self.free as f32 / self.size.max(1) as f32
+	}
+}
+
+/// The space of each fixed drive; removable and network drives are left out, as asking them can wait on slow media or
+/// the network.
 #[derive(Clone, Copy, Default, Debug)]
-pub struct FreeSpace([Option<u64>; DRIVE_LETTERS]);
+pub struct FreeSpace([Option<DriveSpace>; DRIVE_LETTERS]);
 
 /// The fixed drives, found again only when drive letters come or go, with their free space.
 #[derive(Default)]
@@ -55,9 +69,9 @@ impl FixedDrives {
 
 	fn ask_free_space(&self) -> FreeSpace {
 		let mut free = FreeSpace::default();
-		for (index, bytes) in free.0.iter_mut().enumerate() {
+		for (index, space) in free.0.iter_mut().enumerate() {
 			if self.fixed & (1 << index) != 0 {
-				*bytes = free_bytes(root(index));
+				*space = drive_space(root(index));
 			}
 		}
 		free
@@ -65,16 +79,16 @@ impl FixedDrives {
 }
 
 impl FreeSpace {
-	/// The fixed drives with their free bytes, by letter.
-	pub fn drives(&self) -> impl Iterator<Item = (char, u64)> + '_ {
+	/// The fixed drives with their space, by letter.
+	pub fn drives(&self) -> impl Iterator<Item = (char, DriveSpace)> + '_ {
 		self.0
 			.iter()
 			.enumerate()
-			.filter_map(|(index, bytes)| Some((letter(index), (*bytes)?)))
+			.filter_map(|(index, space)| Some((letter(index), (*space)?)))
 	}
 
-	/// Free bytes of the drive; `None` when it is not a fixed drive.
-	pub fn of(&self, drive: char) -> Option<u64> {
+	/// The space of the drive; `None` when it is not a fixed drive.
+	pub fn of(&self, drive: char) -> Option<DriveSpace> {
 		let index = (drive as usize).checked_sub('A' as usize)?;
 		*self.0.get(index)?
 	}
@@ -94,20 +108,20 @@ fn is_fixed(root: [u16; 4]) -> bool {
 	unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_FIXED }
 }
 
-/// Free bytes of a fixed drive; `None` when the drive cannot tell, as a locked one.
-fn free_bytes(root: [u16; 4]) -> Option<u64> {
-	let mut free = 0;
-	// SAFETY: the root ends with a zero, and the free bytes are the only figure asked.
+/// The space of a fixed drive; `None` when the drive cannot tell, as a locked one.
+fn drive_space(root: [u16; 4]) -> Option<DriveSpace> {
+	let mut space = DriveSpace { free: 0, size: 0 };
+	// SAFETY: the root ends with a zero, and the function fills the two figures asked.
 	win32::check(unsafe {
 		GetDiskFreeSpaceExW(
 			root.as_ptr(),
-			&raw mut free,
-			ptr::null_mut(),
+			&raw mut space.free,
+			&raw mut space.size,
 			ptr::null_mut(),
 		)
 	})
 	.ok()?;
-	Some(free)
+	Some(space)
 }
 
 #[cfg(test)]
@@ -115,7 +129,7 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn system_drive_has_free_space() {
+	fn system_drive_has_free_space_within_its_size() {
 		let system = std::env::var("SystemDrive").unwrap();
 		let drive = system.chars().next().unwrap();
 
@@ -123,6 +137,7 @@ mod tests {
 
 		drives.sample(win32::drive_letters());
 
-		assert!(drives.free_space().of(drive).is_some_and(|free| free > 0));
+		let space = drives.free_space().of(drive).unwrap();
+		assert!(space.free > 0 && space.free < space.size);
 	}
 }

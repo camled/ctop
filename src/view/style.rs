@@ -87,6 +87,10 @@ pub const PERFORMANCE_POWER_MODE: &str = MEMORY_USED;
 pub const FULL_SPEED_POWER_MODE: &str = KERNEL_TIME;
 /// Game mode and mixed reality, which a game or a headset turns on.
 pub const SPECIAL_POWER_MODE: &str = concat!("\x1b[38;2;", rgb!(network_received), "m");
+/// Little free space on a drive.
+pub const LOW_SPACE: &str = MEMORY_USED;
+/// So little free space that the drive may soon be full.
+pub const VERY_LOW_SPACE: &str = KERNEL_TIME;
 /// A value that shows higher than in the sample before.
 pub const RISING: &str = "\x1b[22;38;2;240;145;70m";
 /// A value that shows lower than in the sample before.

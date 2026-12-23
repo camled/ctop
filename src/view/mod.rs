@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use crate::controls::{Controls, END_KEY, HIGHER_KEY, LOWER_KEY, Notice, YES_KEY};
 use crate::filter::Filter;
+use crate::free_space::DriveSpace;
 use crate::layout::{Layout, Summary};
 use crate::monitor::Monitor;
 use crate::owners::Owner;
@@ -21,8 +22,8 @@ use crate::settings::{FILTER_KEY, OWNER_KEY, QUIT_KEY, SORT_KEYS, Settings, TREE
 
 use self::graphs::Blocks;
 use self::style::{
-	ACCENT, DIM, EFFICIENT_POWER_MODE, FIELD, FULL_SPEED_POWER_MODE, PERFORMANCE_POWER_MODE,
-	SAVING_POWER_MODE, SPECIAL_POWER_MODE,
+	ACCENT, DIM, EFFICIENT_POWER_MODE, FIELD, FULL_SPEED_POWER_MODE, LOW_SPACE,
+	PERFORMANCE_POWER_MODE, SAVING_POWER_MODE, SPECIAL_POWER_MODE, VERY_LOW_SPACE,
 };
 use self::trend::{Change, WHOLE};
 use self::units::{byte_unit, gigabytes};
@@ -31,6 +32,9 @@ use self::units::{byte_unit, gigabytes};
 const GAP: usize = 2;
 /// The time the graphs span shows in minutes from this many seconds on.
 const HISTORY_MINUTES_FROM: f32 = 120.0;
+/// The largest share of a drive that is little free space, and the largest that is very little.
+const LOW_FREE_SHARE: f32 = 0.20;
+const VERY_LOW_FREE_SHARE: f32 = 0.10;
 
 /// Draws the readings with the characters the terminal can show.
 pub struct View {
@@ -184,7 +188,8 @@ fn battery(line: &mut Line, monitor: &Monitor) {
 	);
 }
 
-/// The free space of each fixed drive, as `C: 412 GB`, after a label.
+/// The free space of each fixed drive, as `C: 412 GB`, after a label; in a warning colour, whether it changes or not,
+/// while there is little of it.
 fn free_space(line: &mut Line, monitor: &Monitor) {
 	let earlier = &monitor.earlier().free_space;
 	let mut drives = monitor.free_space().drives().peekable();
@@ -194,14 +199,23 @@ fn free_space(line: &mut Line, monitor: &Monitor) {
 	line.repeat(' ', GAP);
 	line.style(DIM);
 	line.text("Free");
-	for (drive, free) in drives {
-		let free = free as f64;
+	for (drive, space) in drives {
+		let free = space.free as f64;
 		let (divisor, unit) = byte_unit(free);
-		let change = Change::since(earlier.of(drive).map(|before| before as f64), free);
+		let change = Change::since(earlier.of(drive).map(|before| before.free as f64), free);
 		line.style(DIM);
 		line.print(format_args!(" {drive}:"));
-		line.style(change.style(divisor, RESET));
+		line.style(low_space_style(space).unwrap_or_else(|| change.style(divisor, RESET)));
 		line.print(format_args!(" {:.0} {unit}", free / divisor));
+	}
+}
+
+/// The colour that warns of little free space on a drive; `None` when there is enough.
+fn low_space_style(space: DriveSpace) -> Option<&'static str> {
+	match space.free_share() {
+		share if share <= VERY_LOW_FREE_SHARE => Some(VERY_LOW_SPACE),
+		share if share <= LOW_FREE_SHARE => Some(LOW_SPACE),
+		_ => None,
 	}
 }
 
@@ -357,6 +371,17 @@ fn key(line: &mut Line, name: impl Display, action: &str) {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn free_space_warns_from_a_fifth_and_alarms_from_a_tenth() {
+		let style = |free| low_space_style(DriveSpace { free, size: 1000 });
+
+		assert_eq!(style(201), None);
+		assert_eq!(style(200), Some(LOW_SPACE));
+		assert_eq!(style(101), Some(LOW_SPACE));
+		assert_eq!(style(100), Some(VERY_LOW_SPACE));
+		assert_eq!(style(0), Some(VERY_LOW_SPACE));
+	}
 
 	#[test]
 	fn uptime_shows_its_two_largest_units() {
