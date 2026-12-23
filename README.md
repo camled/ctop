@@ -55,8 +55,8 @@ The same processes as a tree, with one selected:
 
 ctop runs at below-normal priority with EcoQoS, so Windows may run it on efficiency cores at a low clock. It samples
 with a few system calls, redraws only the lines that changed, writes each frame to the console at once and sleeps
-between samples. On a 24-thread machine, sampling every 1.5 s, it took about 0.01% of the CPU, under 2 MB of private
-memory and one thread; the executable is about 240 KB and needs nothing but Windows itself.
+between samples. On a 24-thread machine, sampling every 1.5 s, it took about 0.01% of the CPU, about 2 MB of private
+memory and one thread; the executable is about 250 KB and needs nothing but Windows itself.
 
 ## Requirements
 
