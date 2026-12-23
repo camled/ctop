@@ -110,7 +110,7 @@ fn core_grid(frame: &mut Frame, layout: &Layout, monitor: &Monitor) {
 fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 	time_of_day(line, monitor.time_of_day());
 	line.repeat(' ', GAP);
-	field(line, "Uptime", format_args!("{}", Uptime(monitor.uptime())));
+	field(line, "Up", format_args!("{}", Uptime(monitor.uptime())));
 	line.repeat(' ', GAP);
 	process_count(line, monitor, owner);
 	thread_count(line, monitor);
@@ -236,7 +236,7 @@ fn owner_name(owner: Option<Owner>) -> &'static str {
 	}
 }
 
-/// Time in its two largest units, as `2 d 5 h`, `3 h 41 min` or `12 min`.
+/// Time in hours and minutes, after the days when there are any, as `0:12`, `3:41` or `2d 5:59`.
 struct Uptime(Duration);
 
 impl Display for Uptime {
@@ -244,11 +244,10 @@ impl Display for Uptime {
 		let minutes = self.0.as_secs() / 60;
 		let (hours, minutes) = (minutes / 60, minutes % 60);
 		let (days, hours) = (hours / 24, hours % 24);
-		match (days, hours) {
-			(0, 0) => write!(formatter, "{minutes} min"),
-			(0, _) => write!(formatter, "{hours} h {minutes} min"),
-			_ => write!(formatter, "{days} d {hours} h"),
+		if days > 0 {
+			write!(formatter, "{days}d ")?;
 		}
+		write!(formatter, "{hours}:{minutes:02}")
 	}
 }
 
@@ -392,11 +391,11 @@ mod tests {
 	}
 
 	#[test]
-	fn uptime_shows_its_two_largest_units() {
+	fn uptime_shows_hours_and_minutes_after_any_days() {
 		let minutes = |minutes: u64| Uptime(Duration::from_secs(minutes * 60)).to_string();
 
-		assert_eq!(minutes(12), "12 min");
-		assert_eq!(minutes(3 * 60 + 41), "3 h 41 min");
-		assert_eq!(minutes((2 * 24 + 5) * 60 + 59), "2 d 5 h");
+		assert_eq!(minutes(12), "0:12");
+		assert_eq!(minutes(3 * 60 + 41), "3:41");
+		assert_eq!(minutes((2 * 24 + 5) * 60 + 59), "2d 5:59");
 	}
 }
