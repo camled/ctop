@@ -15,9 +15,9 @@ A lightweight, htop-like system monitor for the Windows console, made to cost th
   adapters.
 - **History**: graphs of the CPU, RAM, disk and network over time. When the console is too small for them, bars of the
   CPU and RAM load take their place.
-- **System**: the uptime, the free space of each fixed drive, yellow from 20% of the drive down and red from 10%, the
-  battery on computers with one, and the effective power mode, green when it saves energy, warm when it favours
-  performance and red under the classic High performance plan.
+- **System**: the time, the uptime, the free space of each fixed drive, yellow from 20% of the drive down and red from
+  10%, the battery on computers with one, and the effective power mode, green when it saves energy, warm when it
+  favours performance and red under the classic High performance plan.
 - **Processes**: PID, name, CPU share, memory, disk rate, threads, user and command line, as many as fit, as a list or
   as a tree of the processes under the ones that started them; all of them, only yours or only those of the system and
   other accounts, filtered by name if you like. The disk rate counts all I/O a process transfers, as Task Manager

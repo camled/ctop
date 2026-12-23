@@ -22,6 +22,7 @@ use crate::owners::Owners;
 use crate::power::{PowerMode, PowerWatch};
 use crate::processes::{Process, ProcessKey, ProcessTable};
 use crate::shown::{Branch, Selection, ShownProcesses};
+use crate::time_of_day::TimeOfDay;
 use crate::traffic::{Throughput, ThroughputMeter};
 use crate::win32;
 
@@ -90,6 +91,7 @@ pub struct Monitor {
 	network: NetworkAdapters,
 	power: PowerWatch,
 	battery: Option<Battery>,
+	time_of_day: TimeOfDay,
 	uptime: Duration,
 	histories: Histories,
 	earlier: Readings,
@@ -114,6 +116,7 @@ impl Monitor {
 			network: NetworkAdapters::list()?,
 			power: PowerWatch::start()?,
 			battery: None,
+			time_of_day: TimeOfDay::default(),
 			uptime: Duration::ZERO,
 			histories: Histories {
 				cpu: History::new(),
@@ -255,6 +258,11 @@ impl Monitor {
 		self.battery
 	}
 
+	/// The local time of day of the last sample.
+	pub fn time_of_day(&self) -> TimeOfDay {
+		self.time_of_day
+	}
+
 	/// Time since the system started.
 	pub fn uptime(&self) -> Duration {
 		self.uptime
@@ -286,6 +294,7 @@ impl Monitor {
 		self.fixed_drives.sample(drive_letters);
 		self.network.sample(seconds)?;
 		self.battery = Battery::read();
+		self.time_of_day = TimeOfDay::read();
 		// SAFETY: plain query of the time since the system started.
 		self.uptime = Duration::from_millis(unsafe { GetTickCount64() });
 		Ok(())

@@ -28,6 +28,7 @@ mod processes;
 mod screen;
 mod settings;
 mod shown;
+mod time_of_day;
 mod traffic;
 mod view;
 mod win32;

@@ -19,6 +19,7 @@ use crate::owners::Owner;
 use crate::power::PowerMode;
 use crate::screen::{Frame, Line, RESET};
 use crate::settings::{FILTER_KEY, OWNER_KEY, QUIT_KEY, SORT_KEYS, Settings, TREE_KEY};
+use crate::time_of_day::TimeOfDay;
 
 use self::graphs::Blocks;
 use self::style::{
@@ -104,9 +105,11 @@ fn core_grid(frame: &mut Frame, layout: &Layout, monitor: &Monitor) {
 	}
 }
 
-/// The uptime, the processes shown of all and their owner, the number of threads, the free space of the fixed drives,
-/// the battery and the power mode.
+/// The time of day, the uptime, the processes shown of all and their owner, the number of threads, the free space of
+/// the fixed drives, the battery and the power mode.
 fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
+	time_of_day(line, monitor.time_of_day());
+	line.repeat(' ', GAP);
 	field(line, "Uptime", format_args!("{}", Uptime(monitor.uptime())));
 	line.repeat(' ', GAP);
 	process_count(line, monitor, owner);
@@ -114,6 +117,11 @@ fn system(line: &mut Line, monitor: &Monitor, owner: Option<Owner>) {
 	free_space(line, monitor);
 	battery(line, monitor);
 	power_mode(line, monitor);
+}
+
+fn time_of_day(line: &mut Line, time: TimeOfDay) {
+	line.style(RESET);
+	line.print(format_args!("{:02}:{:02}", time.hour, time.minute));
 }
 
 /// The effective power mode in its colour, or a dash until the system reports it.
