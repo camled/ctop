@@ -132,8 +132,8 @@ struct Usage {
 	transferred: i64,
 }
 
-/// Processes of the last sample, with their load since the one before; processes first seen in a sample have no load
-/// until the next one.
+/// Processes of the last sample, with their load since the one before; the first sample has nothing to compare with, so
+/// its processes have no load.
 #[derive(Default)]
 pub struct ProcessTable {
 	/// Words, not bytes, because the entries the kernel writes need 8-byte alignment.
@@ -277,7 +277,7 @@ impl ProcessTable {
 		};
 		self.new_usage.push(usage);
 		let latest = self.latest(usage.key);
-		let previous = latest.unwrap_or(usage);
+		let previous = latest.unwrap_or_else(|| self.usage_before_first_seen(usage));
 		let used = usage.processor_time - previous.processor_time;
 		if entry.unique_process_id == IDLE_PROCESS_ID {
 			return used;
@@ -300,6 +300,19 @@ impl ProcessTable {
 			name: copy_name(&mut self.names, without_executable_extension(name)),
 		});
 		used
+	}
+
+	/// What a process missing from the sample before had used by then: nothing, because it started later, but in the first
+	/// sample, which has none before it, as much as now, so its whole past does not count as load.
+	fn usage_before_first_seen(&self, usage: Usage) -> Usage {
+		if self.latest_usage.is_empty() {
+			return usage;
+		}
+		Usage {
+			processor_time: 0,
+			transferred: 0,
+			..usage
+		}
 	}
 
 	/// Lists once more the processes of the sample before that ended since, with what they used then.
@@ -354,11 +367,13 @@ fn without_executable_extension(name: &[u16]) -> &[u16] {
 
 #[cfg(test)]
 mod tests {
-	use windows_sys::Win32::System::Threading::{
-		GetCurrentProcess, GetProcessIoCounters, IO_COUNTERS,
-	};
+	use std::os::windows::io::AsRawHandle;
+	use std::process::{Child, Command, Stdio};
 
-	use std::process::{Command, Stdio};
+	use windows_sys::Win32::Foundation::FILETIME;
+	use windows_sys::Win32::System::Threading::{
+		GetCurrentProcess, GetProcessIoCounters, GetProcessTimes, IO_COUNTERS,
+	};
 
 	use super::*;
 
@@ -368,6 +383,22 @@ mod tests {
 		let read = unsafe { GetProcessIoCounters(GetCurrentProcess(), &raw mut counters) };
 		assert_ne!(read, 0);
 		counters
+	}
+
+	fn processor_time(process: &Child) -> u32 {
+		let [mut created, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+		// SAFETY: the handle is open as long as `process`, and the function fills four valid structures.
+		let read = unsafe {
+			GetProcessTimes(
+				process.as_raw_handle(),
+				&raw mut created,
+				&raw mut ended,
+				&raw mut kernel,
+				&raw mut user,
+			)
+		};
+		assert_ne!(read, 0);
+		kernel.dwLowDateTime + user.dwLowDateTime
 	}
 
 	#[test]
@@ -431,6 +462,42 @@ mod tests {
 		if !child.ended {
 			crate::process_control::end(child.key).unwrap();
 		}
+	}
+
+	#[test]
+	fn processes_of_the_first_sample_have_no_load() {
+		let mut table = ProcessTable::default();
+
+		table.sample(1.0).unwrap();
+
+		assert!(
+			table
+				.all()
+				.iter()
+				.all(|process| process.used.cpu == 0.0 && process.used.disk == 0.0)
+		);
+	}
+
+	#[test]
+	fn process_started_since_the_sample_before_has_the_load_since_its_start() {
+		let mut table = ProcessTable::default();
+		table.sample(0.0).unwrap();
+		let mut child = Command::new("cmd.exe")
+			.args(["/c", "for /l %i in (0,0,1) do @rem"])
+			.spawn()
+			.unwrap();
+		while processor_time(&child) == 0 {}
+
+		table.sample(1.0).unwrap();
+
+		child.kill().unwrap();
+		child.wait().unwrap();
+		let started = table
+			.all()
+			.iter()
+			.find(|process| process.key.id == child.id())
+			.unwrap();
+		assert!(started.used.cpu > 0.0);
 	}
 
 	#[test]
