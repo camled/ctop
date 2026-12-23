@@ -9,6 +9,7 @@ mod controls;
 mod core_kinds;
 mod cpu;
 mod cursor;
+mod device;
 mod disks;
 mod filter;
 mod free_space;
