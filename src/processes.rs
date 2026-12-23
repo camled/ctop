@@ -367,6 +367,7 @@ fn without_executable_extension(name: &[u16]) -> &[u16] {
 
 #[cfg(test)]
 mod tests {
+	use std::io::Read;
 	use std::os::windows::io::AsRawHandle;
 	use std::process::{Child, Command, Stdio};
 
@@ -401,6 +402,18 @@ mod tests {
 		kernel.dwLowDateTime + user.dwLowDateTime
 	}
 
+	/// Kills the process and samples until it no longer runs, because the system still lists it for a moment after.
+	fn sample_past_the_end_of(process: &mut Child, table: &mut ProcessTable) {
+		process.kill().unwrap();
+		process.wait().unwrap();
+		while {
+			table.sample(0.0).unwrap();
+			table.processes[..table.running]
+				.iter()
+				.any(|running| running.key.id == process.id())
+		} {}
+	}
+
 	#[test]
 	fn ended_process_is_listed_once_more_then_dropped() {
 		let mut child = Command::new("cmd.exe")
@@ -420,9 +433,7 @@ mod tests {
 		table.sample(0.0).unwrap();
 		assert_eq!(ended(&table), Some(false));
 
-		child.kill().unwrap();
-		child.wait().unwrap();
-		table.sample(0.0).unwrap();
+		sample_past_the_end_of(&mut child, &mut table);
 		assert_eq!(ended(&table), Some(true));
 		assert!(table.count() < table.all().len());
 
@@ -433,35 +444,29 @@ mod tests {
 	#[test]
 	fn child_of_an_ended_process_stays_under_it() {
 		let mut parent = Command::new("cmd.exe")
-			.args(["/c", "ping -n 30 127.0.0.1"])
-			.stdout(Stdio::null())
+			.args(["/c", "cmd.exe"])
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
 			.spawn()
 			.unwrap();
 		let parent_id = parent.id();
+		// The child reads it too, and ends by itself when it closes at the end of the test.
+		let _input = parent.stdin.take();
+		// Only the child prints anything, so once it does, it runs.
+		(parent.stdout.as_mut().unwrap())
+			.read_exact(&mut [0])
+			.unwrap();
 		let mut table = ProcessTable::default();
-		let started = |table: &ProcessTable| {
-			table
-				.all()
-				.iter()
-				.position(|process| process.parent_id == parent_id)
-		};
-		while {
-			table.sample(0.0).unwrap();
-			started(&table).is_none()
-		} {}
-
-		parent.kill().unwrap();
-		parent.wait().unwrap();
 		table.sample(0.0).unwrap();
 
-		let child = started(&table).unwrap() as u32;
-		let ended_parent = &table.all()[table.parent(child).unwrap() as usize];
+		sample_past_the_end_of(&mut parent, &mut table);
+
+		let child = (table.all().iter())
+			.position(|process| process.parent_id == parent_id)
+			.unwrap();
+		let ended_parent = &table.all()[table.parent(child as u32).unwrap() as usize];
 		assert_eq!(ended_parent.key.id, parent_id);
 		assert!(ended_parent.ended);
-		let child = &table.all()[child as usize];
-		if !child.ended {
-			crate::process_control::end(child.key).unwrap();
-		}
 	}
 
 	#[test]
