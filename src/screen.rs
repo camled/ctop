@@ -125,9 +125,15 @@ impl Line<'_> {
 		self.room
 	}
 
+	/// Appends a character, a control character as a space: a line break or an escape sequence, as in the command line
+	/// of a process given a script, would act on the console instead of showing.
 	fn push(&mut self, character: char) {
 		if self.room > 0 {
-			self.text.push(character);
+			self.text.push(if character.is_control() {
+				' '
+			} else {
+				character
+			});
 			self.room -= 1;
 		}
 	}
@@ -172,5 +178,19 @@ impl Screen {
 		}
 		std::mem::swap(&mut self.shown, frame);
 		Ok(())
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn control_characters_show_as_spaces() {
+		let mut frame = Frame::default();
+
+		frame.line(20).fit("a\nb\t\u{1b}[2J\u{9b}c".chars(), 10);
+
+		assert_eq!(frame.lines(), ["a b  [2J c"]);
 	}
 }
